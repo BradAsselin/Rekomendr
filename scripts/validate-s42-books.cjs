@@ -122,7 +122,7 @@ const bar = require(path.join(OUT, "src/lib/barCategory.js"));
   check("the toasts: Read · Undo for a book", [wc.includes('"Not for me" | "Saved" | "Watched" | "Read" | "Posters hidden"'), wc.includes("{isReadCategory(item.category) ? READ_WORDS.done : WATCHED_WORDS.done} ·")], [true, true]);
   check("the top tile: Read only in Books", ["Books", "Movies", "TV Shows", "Wine"].map(bar.watchedTabLabel), ["Read", "Watched", "Watched", "Watched"]);
   const saved = src("src/components/SavedPage.tsx");
-  check("the tile and the sheet's tab use it; book rows in the list say Read", [saved.includes("<span className=\"truncate\">{tabLabel(t)}</span>"), saved.includes("{tabLabel(t)}\n"), saved.includes('read={w.category === "Books"}')], [true, true, true]);
+  check("the tile and the sheet's tab use it; book rows in the list say Read", [saved.includes("<span className=\"truncate\">{tabLabel(t)}</span>"), saved.includes("<span className=\"max-w-full truncate\">{tabLabel(t)}</span>"), saved.includes('read={w.category === "Books"}')], [true, true, true]);
   check("the page tells the tiles the bar's category", src("app/page.tsx").includes("publishBarCategory(c);"), true);
   check("Compare to's tab reads Read in Books", src("src/components/CompareSheet.tsx").includes('{t === "Watched" && category === "Books" ? "Read" : t}'), true);
   const snap = src("src/components/RekSnapResults.tsx");
