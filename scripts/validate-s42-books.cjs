@@ -79,10 +79,10 @@ const bar = require(path.join(OUT, "src/lib/barCategory.js"));
   out("\n1. The cover lookup");
   check("URLs: ISBN cover first, then the search — title, author and ISBN only", ol.bookLookupUrls({ title: "Magpie Murders", author: "Anthony Horowitz", isbn: "978-0-06-264522-1", year: 2016 }), [
     "https://covers.openlibrary.org/b/isbn/9780062645221-M.jpg?default=false",
-    "https://openlibrary.org/search.json?title=Magpie+Murders&author=Anthony+Horowitz&limit=20&fields=title%2Cauthor_name%2Ccover_i%2Cfirst_publish_year%2Cedition_count",
+    "https://openlibrary.org/search.json?title=Magpie+Murders&author=Anthony+Horowitz&limit=20&fields=title%2Cauthor_name%2Ccover_i%2Cfirst_publish_year%2Cedition_count%2Ccover_edition_key%2Ceditions%2Ceditions.key%2Ceditions.language&lang=en",
   ]);
   const params = (u) => [...new URL(u).searchParams.keys()].sort();
-  check("…the search's only person-free parameters (no year, no id)", params(ol.bookLookupUrls({ title: "Dracula", year: 1897 })[0]), ["fields", "limit", "title"]);
+  check("…the search's only person-free parameters (no year, no id)", params(ol.bookLookupUrls({ title: "Dracula", year: 1897 })[0]), ["fields", "lang", "limit", "title"]);
 
   calls.length = 0;
   let r = await ol.lookupBook({ title: "Magpie Murders", year: 2016 });

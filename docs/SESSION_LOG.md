@@ -869,3 +869,29 @@ No env, SQL or migration changes.
 No env, SQL or migration changes. Cards already shared keep their text and cover (§2.13).
 
 **§0 check: consistent.**
+
+## Session 47 — A short wine set asks once more; English covers — 2026-12-24 — branch auto/s47-wine-five-covers (cloud session)
+
+**Brief (Brad, in chat, with screenshots):** typing Caymus gave the anchor "but only one other card." His preview check of PR #143 went well (book text "spot on"); his Moby-Dick screenshot still shows the comic's cover.
+
+### WINE
+- The engine asks for eight and drops what breaks a guarantee: outside the price range, already shown this visit, a disliked producer, the bottle itself, or a description that only compares. It never asked again, so a set could ship with one.
+- **Not known: which rule dropped Caymus's picks.** Production's logs couldn't be read from here.
+- **Now** a set or More like this that comes up short is topped up once, told what was just offered and the price range (the first ask had to estimate it). Every guarantee holds; still short ships honest-short; a failed second ask ships the first. Only a short set waits for the second ask.
+- `[wine] picks` now logs `droppedComparing`, `topUp` and `shipped`, so the cause shows next time.
+
+### COVERS
+- Session 46 picked the right book; Open Library's own cover for it comes from a French comic edition. When the cover's edition isn't in English and Open Library offers an English one with a cover, that one shows. Otherwise nothing changes. Two more small Open Library reads, only for such books; still the title, author and ISBN only.
+- Not tried against the real Open Library.
+
+### TESTS
+New `validate-s47-wine-and-covers` 15/15; all 69 suites, tsc, lint and build pass. s42, s43 and s44 pinned the lookup's address.
+
+### FOUND, NOT FIXED
+- "books about the sea" typed with the bar on Movies searches Movies: the words name another category.
+- A shared movie card's second paragraph is written by the photo lane's details prompt ("Against Cast Away it has…"), the register Session 46 retired for books.
+
+### PROMOTION
+No env, SQL or migration changes.
+
+**§0 check: consistent.**

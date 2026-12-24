@@ -2,18 +2,16 @@
 
 One page. Read it at the top of every session, before the session log; update it at the end (charter §3.14). The session log is the history; this page is the present.
 
-**Updated:** 2026-12-24, Session 46.
+**Updated:** 2026-12-24, Session 47.
 
 ## Last session
+- **Session 47** — a short wine set is topped up once; a foreign edition's cover gives way to an English one — 2026-12-24 — branch `auto/s47-wine-five-covers`.
 - **Session 46** — a book asked for by name has the Books cards' voice and its own cover; a shared card's button reads "5 more like this" — 2026-12-24 — same branch and PR as Session 45 (#143).
 - **Session 45** — an AI search shows each pick as it's written and stops at five; More like this and snaps are timed from the tap — 2026-12-24 — branch `auto/s45-ai-search-streams`.
-- **Session 44** — the lists' × back on screen; a book typed by name (or tapped in a list) lands as the anchor — 2026-12-24 — PR #141, merged as `85f9f03`.
-- **Session 43** — Book follow-ups: the empty Read list in Books, Share on book cards (their own line, the Open Library cover and author on the card page), snapped books on the typed-book card, "You liked this in …" on Movies/TV — 2026-11-22 — PR and SHA in the session log.
-- **Session 41** — Get the app: shared card header, the home-screen sheet, Open Rekomendr lands in the app, the home ask, wine Compare to by color — 2026-11-22 — PR #136, merged as `3baa0bc`. Migration run by Brad 2026-11-22 (backup `backups/2026-11-22-1659-s41.sql`): eight count kinds live, every block as expected (S42b).
-- **Next free session number: 47.**
+- **Next free session number: 48.**
 
 ## Production
-- `origin/release/v2` is at `b8eb4e9` (PR #142, 2026-12-24): Sessions 1–44 are live. Sessions 45–46 are waiting (PR #143).
+- `origin/release/v2` is at `b8eb4e9` (PR #142, 2026-12-24): Sessions 1–44 are live. Sessions 45–46 (PR #143) and 47 are waiting.
 
 ## Models (as `/api/health` reports, 2026-11-10)
 - Opus 5.5: shelf.
@@ -41,7 +39,9 @@ One page. Read it at the top of every session, before the session log; update it
 - Test rows cleaned 2026-11-10 (Session 39): 3,484 rows deleted across 11 tables, backup `backups/2026-11-10-1221-s39.sql`; 0 test-pattern rows left.
 - Real-device counts before 2026-11-10 are overstated: early browser tests (S2 chain, 2026-10-11) used real-format ids and cannot be separated.
 
-## Open items (Sessions 45–46)
+## Open items (Sessions 45–47)
+- "books about the sea" on the Movies bar searches Movies (S47).
+- Shared movie cards' second paragraph still uses the photo lane's details voice (S47).
 - A snapped book cover still gets the photo read's short text; typed and tapped books have the Books voice (S46).
 - Needs one live check on the preview: "books about the sea" on the Books bar should show its first card well before the fifth. The real time to the first card isn't measured yet.
 - Movies/TV throw the AI's write-up away for TMDb's synopsis; asking only for titles there would be faster still. A prompt change: Brad's call, after a side-by-side.
