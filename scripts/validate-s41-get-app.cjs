@@ -3,7 +3,7 @@
 // scripts/validate-s41-get-app.cjs — S41 Get the app
 // (docs/2026-11-22_get_the_app_launch.md).
 //   1. H1: the shared card page — the header (logo, "[Name] sent you a
-//      pick", Open Rekomendr, Get the app, the free line), the old title
+//      pick", 5 more like this, Get the app, the free line), the old title
 //      bar gone, "Save it for later", "Find more like this →", Get the app
 //      hidden in standalone, the snapshot text byte-identical to main's page.
 //   2. H2: the sheet — the variant for each browser, the approved wording,
@@ -154,13 +154,13 @@ const paras = (html) => articleOf(html).match(/<p>[\s\S]*?<\/p>/g) || [];
   check("the old title bar is gone", html.includes('<header><a href="/">Rekomendr</a></header>'), false);
   check("header: the Rekomendr.AI logo", header.includes('<a class="logo" href="/">Rekomendr<span>.AI</span></a>'), true);
   check("header: 'Brad sent you a pick' in small gray", header.includes('<span class="sent">Brad sent you a pick</span>'), true);
-  check("header: Open Rekomendr (primary) opens the app on this card", header.includes(`<a class="hb primary" href="/?card=${card.id}" data-open-app>Open Rekomendr</a>`), true);
+  check("header: 5 more like this (primary) opens the app on this card", header.includes(`<a class="hb primary" href="/?card=${card.id}" data-open-app>5 more like this</a>`), true);
   check("header: Get the app (outlined, with the add-to-home icon)", /<button type="button" class="hb getapp" data-get-app><svg[^>]*>[\s\S]*?<\/svg>Get the app<\/button>/.test(header), true);
   check("header: the free line", header.includes('<div class="free">Free · no App Store needed · find more like this one</div>'), true);
-  check("Open Rekomendr comes before Get the app", header.indexOf("Open Rekomendr") < header.indexOf("Get the app"), true);
+  check("5 more like this comes before Get the app", header.indexOf("5 more like this") < header.indexOf("Get the app"), true);
   check("Save reads 'Save it for later' (link and label)", html.includes(`<a class="save" href="/?card=${card.id}&amp;save=1" aria-label="Save it for later">`) && html.includes("Save it for later</a>"), true);
   check("the bare 'Save' label is gone", />Save<\/a>/.test(html), false);
-  check("'Find more like this →' does what Open Rekomendr does", html.includes(`<div class="own"><a href="/?card=${card.id}" data-open-app>Find more like this →</a></div>`), true);
+  check("'Find more like this →' does what 5 more like this does", html.includes(`<div class="own"><a href="/?card=${card.id}" data-open-app>Find more like this →</a></div>`), true);
   check("'Snap your own →' is gone", html.includes("Snap your own"), false);
   check("standalone hides Get the app and its line (CSS, both ways)", [html.includes("@media (display-mode:standalone){.getapp,.free{display:none}}"), html.includes("html.standalone .getapp,html.standalone .free{display:none}")], [true, true]);
   check("the card keeps its pick label, Watch, Trailer, synopsis, streaming", ["Brad’s pick", "▶ Watch on Paramount Plus", ">Trailer<", "via ", "Stream: "].map((t) => html.includes(t)), [true, true, true, true, true]);
@@ -344,7 +344,7 @@ const paras = (html) => articleOf(html).match(/<p>[\s\S]*?<\/p>/g) || [];
   check("…labeled on the page", readout.BLOCK3_LABELS.map((l) => l[0]).filter((k) => GET_APP_EVENTS.includes(k)).length, 8);
   check("home-screen launches stay counted as before", src("app/api/stats/route.ts").includes('["installs", "Installs (home-screen launches)"]') && pg.includes('kind: "standalone_launch"'), true);
 
-  out("\n6. H3 — Open Rekomendr in the app (source)");
+  out("\n6. H3 — 5 more like this in the app (source)");
   const open = pg.slice(pg.indexOf("const openCardFromLink"), pg.indexOf("// S4b — arrival:"));
   check("starts Compare to off and a fresh set", [open.includes("startCompareOff();"), open.includes("clearMlt();")], [true, true]);
   check("a movie/show opens as a More like this set (seed = the title, unchecked)", /const seed: MltSeed \| null = anchor\.media\s*\?/.test(open) && open.includes("setMltSeed(seed);"), true);

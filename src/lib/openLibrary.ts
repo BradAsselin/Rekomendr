@@ -34,6 +34,7 @@ export const normTitle = (s: string) =>
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
     .replace(/^(the|a|an)\s+/, "")
+    .replace(/(?:[;,]\s*or,?|\s+or,)\s+(the|a|an)\s.*$/, "") // "Moby Dick; or, The Whale" (S46)
     .replace(/[:(].*$/, "") // a subtitle or "(Book 1)" doesn't decide the match
     .replace(/&/g, "and")
     .replace(/[^a-z0-9]+/g, " ")
@@ -52,27 +53,33 @@ export function bookLookupUrls(q: BookQuery): string[] {
   if (isbn) urls.push(`${COVERS}/isbn/${isbn}-M.jpg?default=false`);
   const p = new URLSearchParams({ title: q.title.trim() });
   if (q.author && q.author.trim()) p.set("author", q.author.trim());
-  p.set("limit", "8");
-  p.set("fields", "title,author_name,cover_i,first_publish_year");
+  p.set("limit", "20");
+  p.set("fields", "title,author_name,cover_i,first_publish_year,edition_count");
   urls.push(`${SEARCH}?${p.toString()}`);
   return urls;
 }
 
-type Doc = { title?: string; author_name?: string[]; cover_i?: number; first_publish_year?: number };
+type Doc = { title?: string; author_name?: string[]; cover_i?: number; first_publish_year?: number; edition_count?: number };
 
 // The search's best match: same title (normalized) with a cover, nearest
 // in year when the card has one; never a different book with a cover.
+// S46 — among those, the one with the most editions: "Moby Dick" is
+// Melville's novel (hundreds), not a comic adaptation of it (one or two)
+// that the search happened to list first.
 export function pickDoc(docs: Doc[], q: BookQuery): Doc | null {
   const want = normTitle(q.title);
   const same = docs.filter((d) => typeof d.title === "string" && normTitle(d.title) === want);
   const covered = same.filter((d) => Number.isInteger(d.cover_i) && (d.cover_i as number) > 0);
   if (covered.length === 0) return same[0] ?? null;
   if (q.year) {
-    const near = covered.find((d) => d.first_publish_year && Math.abs(d.first_publish_year - (q.year as number)) <= 1);
-    if (near) return near;
+    const near = covered.filter((d) => d.first_publish_year && Math.abs(d.first_publish_year - (q.year as number)) <= 1);
+    if (near.length) return mostEditions(near);
   }
-  return covered[0];
+  return mostEditions(covered);
 }
+
+const mostEditions = (docs: Doc[]): Doc =>
+  docs.reduce((a, b) => ((b.edition_count ?? 0) > (a.edition_count ?? 0) ? b : a));
 
 const coverOf = (d: Doc | null) =>
   d && Number.isInteger(d.cover_i) && (d.cover_i as number) > 0 ? `${COVERS}/id/${d.cover_i}-M.jpg` : null;

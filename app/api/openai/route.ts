@@ -8,6 +8,7 @@ import { capGate } from "../../../src/lib/apiUsage";
 import { jsonText, llmCall, withLlmContext } from "../../../src/lib/llm";
 import { parseWithRetry } from "../../../src/lib/parseRetry";
 import { extractJsonArray } from "../../../src/lib/jsonArray";
+import { ItemReader } from "../../../src/lib/itemStream";
 
 export const runtime = "nodejs";
 
@@ -55,6 +56,96 @@ const handle = countErrors("search", handleSearch);
 // (rekomendrEngine.ts sizing note).
 const SEARCH_MAX_TOKENS = 6000;
 
+const SEARCH_SYSTEM = "You are a recommendation engine. Return only valid JSON.";
+
+// S45 — the same call, its picks sent one NDJSON line each as the model
+// finishes them (src/lib/itemStream.ts). Nothing is answered until the
+// first pick exists, so a named service failure before it (out of credit,
+// key refused, busy) still answers with its honest copy and status. When
+// the client has its five it stops reading, and the model call stops too.
+async function streamSearch(req: Request, prompt: string, temperature: number): Promise<Response> {
+  const abort = new AbortController();
+  req.signal?.addEventListener("abort", () => abort.abort(), { once: true });
+  const enc = new TextEncoder();
+  let out!: ReadableStreamDefaultController<Uint8Array>;
+  let gone = false;
+  const stream = new ReadableStream<Uint8Array>({
+    start(c) {
+      out = c;
+    },
+    cancel() {
+      gone = true;
+      abort.abort();
+    },
+  });
+  const send = (o: unknown) => {
+    if (!gone) out.enqueue(enc.encode(JSON.stringify(o) + "\n"));
+  };
+
+  let sent = 0;
+  let open!: () => void;
+  const firstItem = new Promise<void>((r) => (open = r));
+  const sendItem = (item: unknown) => {
+    send({ type: "item", item });
+    sent++;
+    open();
+  };
+
+  const run = (async () => {
+    try {
+      const call = async () => {
+        const reader = new ItemReader();
+        const completion = await llmCall(
+          {
+            step: "search",
+            temperature,
+            json: false,
+            maxTokens: SEARCH_MAX_TOKENS,
+            system: SEARCH_SYSTEM,
+            user: prompt,
+            signal: abort.signal,
+          },
+          (t) => reader.push(t).forEach(sendItem)
+        );
+        if (completion.refusal) {
+          console.error("[search] model refused", { model: completion.model });
+        }
+        return { text: completion.text, finishReason: completion.finishReason };
+      };
+      // S35's one silent retry, judged as before: it runs only when the
+      // whole reply held no pick at all.
+      await parseWithRetry("search", { stream: true }, call, call, (t) => {
+        if (sent > 0) return true;
+        const whole = extractJsonArray(t);
+        if (!whole) throw new Error("no JSON array in the reply");
+        whole.forEach(sendItem);
+        return true;
+      });
+      send({ type: "done" });
+    } catch (err) {
+      if (gone || abort.signal.aborted) return;
+      if (sent === 0) throw err; // the caller answers with a status
+      console.error("[search] stream broke after picks had gone out", {
+        sent,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      send({ type: "error" });
+    } finally {
+      if (!gone) {
+        try {
+          out.close();
+        } catch {}
+      }
+    }
+  })();
+
+  await Promise.race([firstItem, run]);
+  return new Response(stream, {
+    status: 200,
+    headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" },
+  });
+}
+
 async function handleSearch(req: Request): Promise<Response> {
   const t0 = Date.now();
   try {
@@ -79,6 +170,10 @@ async function handleSearch(req: Request): Promise<Response> {
       const useJson = body?.jsonResponse === true;
 
       logPromptDiag(body.prompt, { temperature, jsonResponse: useJson });
+
+      // S45 — the fresh search, its recall slot and More like this read
+      // their picks as they are written. The one-card backfill doesn't.
+      if (body?.stream === "ndjson" && !useJson) return await streamSearch(req, body.prompt, temperature);
 
       // The reply goes back as text; the engine's extractJsonArray finds
       // the array in a bare reply, an object, prose or a code fence.

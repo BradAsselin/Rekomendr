@@ -185,7 +185,7 @@ check("every landing records the set (slots, AI, lines, typed title)", (search.m
 check("the health wall holds: a health set is never an entry", fn("rememberSet").includes("isHealthMedical("), true);
 const v4 = read("src/components/ResultsV4.tsx");
 const snap = read("src/components/RekSnapResults.tsx");
-check("the search-lane card MLT reports its five", v4.includes("onMoreLikeThisSet?.(rek.title, fresh, seed)"), true);
+check("the search-lane card MLT reports its five", v4.includes("onMoreLikeThisSet?.(rek.title, fresh, seed, startedAt)"), true);
 check("the snap chain reports only pursuit, not a re-roll", (snap.match(/: seed,\r?\n\s+(rek|entry\.rek)\.name\r?\n\s+\);/g) || []).length, 2);
 
 console.log("\nReopening");

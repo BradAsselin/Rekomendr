@@ -813,3 +813,59 @@ _(Session 41 merged as `3baa0bc`, PR #136, after the preview check: `pw-s41-get-
 No env, SQL or migration changes.
 
 **§0 check: consistent.** Asking for a book by name gives that book. Open Library is sent the title and author, nothing about the person.
+
+## Session 45 — An AI search shows each pick as it's written — 2026-12-24 — branch auto/s45-ai-search-streams (cloud session)
+
+**Brief (Brad, in chat):** the stats page showed typical searches at 30 s this week (three of four were Books). Show each pick as it's ready instead of holding all five to the end.
+
+### WHY IT WAS SLOW
+The AI search (Books topics, and Movies/TV words the fast path can't hold) asks for 10–12 full write-ups so that five survive the filters, and nothing showed until the last one was written.
+
+### SHIPPED
+- **`/api/openai` `stream: "ndjson"`:** each pick is read out of the model's reply when its closing brace arrives (`src/lib/itemStream.ts`) and sent as one line. Nothing answers before the first pick, so a named service failure keeps its status and honest copy. S35's one silent retry still runs when a reply holds no pick at all.
+- **The engine grows one set** (`growingFive`): each pick passes the same filters and title check, then joins the end. Cards never move. The recall slot stays third: its place waits for it, and the main set's next pick takes it if none comes. At five, both generations stop, so the unused write-ups are never written or paid for.
+- **On screen:** the first card replaces the loading list, and a pulse holds each open place. A card can be used at once. A new search, home or More like this ends the old one, and its late cards never join.
+- **More like this in the search lane** lands the same way.
+- **Honest timing:** More like this and snap searches were timed from when they landed, so the stats page counted them as about 0 s. They're now timed from the tap, so those medians will go up. "Time to results" is still the time to all five.
+- Not changed: every prompt, the models, the one-card swap, the slot recipe, wine.
+- `rankMovieCandidates` no longer runs on a streamed set. It scored every AI pick 0 (they carry no lane or tags it reads), so the order is the same.
+
+### TESTS
+- New `validate-s45-stream` 34/34 and `pw-s45-stream` 10/10. The real route was also run against a slow stand-in model: picks arrived one at a time through `next start`, and leaving early stopped the model.
+- `validate-s31` compared the whole engine file with an old commit; it now pins the prompt function, which is what it was for. `validate-s36-recent` has the new argument.
+- Not run here: any real model, TMDb or Open Library call; pw-s31/s32/s33 (live TMDb).
+
+### YOUR CALL (not built)
+For Movies/TV the card shows TMDb's synopsis, and the AI's own write-up is thrown away. Asking only for titles there could cut most of what's left of the wait. It changes the prompt, so it needs a side-by-side on picks first.
+
+### PROMOTION
+No env, SQL or migration changes.
+
+**§0 check: consistent.** Less waiting to get to a choice; nothing new is sent or stored.
+
+## Session 46 — A book asked for by name reads like the other book cards — 2026-12-24 — branch auto/s45-ai-search-streams, with Session 45 (cloud session)
+
+**Brief (Brad, in chat, with a screenshot of Moby-Dick):** the anchor works, but "the description sounds like an older version of description we moved on from."
+
+### WHAT WAS WRONG
+- Session 44 took the card's text from the photo read's `detected_item` (a two-sentence profile) and its details from the photo lane's "Show details" prompt, which asks for a "primary axis" and named neighbors. Hence "the real axis here" and "Set beside … Treasure Island", which also breaks §2.14 (descriptions stand alone).
+- The cover was a comic adaptation: the lookup took the first same-titled book with a cover.
+
+### SHIPPED
+- **`src/lib/bookVoice.ts`:** a typed or tapped book's text now uses the Books search cards' own rules, copied word for word from `buildAIPrompt`'s nothing-to-compare branch. `validate-s46-book-voice` fails if either copy moves alone.
+- **Show details for every book card in the snap lane** (typed, tapped, snapped) and the details written when a book card is shared use the same rules. Every other category's details are unchanged.
+- **New instructions, for Brad's OK (VOICE):** the framing lines; "This is a book: where a rule says watching, a viewer or the night, it means reading, a reader and the time spent with it."; and "If you don't know it, return an empty text, never guess a premise" (the theme search runs instead).
+- **Covers:** among same-titled books, the one with the most editions wins, after the card's year when it has one. "Moby Dick; or, The Whale" counts as Moby Dick. The lookup still sends only title, author and ISBN.
+- The S45 prompt pins in s16b, s31 and s42 stopped partway through the prompt; they now cover all of it.
+
+- **The shared card's main button** reads "5 more like this" instead of "Open Rekomendr" (wording approved by Brad, 2026-12-24). It opens the same screen and counts under the same kind. The card itself, its link, its text-message preview and sending it are untouched.
+- **A shared book card opened from that button** gets standalone picks and "Compare to [Title] ☐" (§2.14), closing Session 44's open item.
+
+### NOT DONE
+- A book SNAPPED from its cover still opens with the photo read's short text; only its details changed.
+- No real model or Open Library call was made here: read a few cards on the preview first.
+
+### PROMOTION
+No env, SQL or migration changes. Cards already shared keep their text and cover (§2.13).
+
+**§0 check: consistent.**

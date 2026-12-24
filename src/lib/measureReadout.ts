@@ -271,7 +271,7 @@ export const BLOCK3_LABELS: [keyof Block3Week, string][] = [
   ["asked", "“Did you watch one of these?” asked"],
   ["asked_poster", "…answered with a poster"],
   ["asked_not_yet", "…answered “Not yet”"],
-  ["card_open_app", "Open Rekomendr tapped on a shared card"],
+  ["card_open_app", "“5 more like this” tapped on a shared card (was Open Rekomendr)"],
   ["getapp_open", "Get the app opened"],
   ["install_accepted", "…Android install prompt accepted"],
   ["install_dismissed", "…Android install prompt dismissed"],

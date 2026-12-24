@@ -30,6 +30,8 @@ const TAG_LANE: Record<string, Lane> = {
   chain: "snap",
   "typed-wine": "wine",
   "typed-book": "search",
+  "book-short": "search",
+  "book-long": "search",
   "wine-shelf": "wine",
   wine: "wine",
 };

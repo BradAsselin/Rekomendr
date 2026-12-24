@@ -32,7 +32,7 @@ import { typedMoodGate } from "../src/lib/typedMoodGate";
 import { fetchScreen, type ScreenAnswer, type ScreenTitles } from "../src/lib/screenClient";
 import { noteSetShown, seedEngineFromVisit } from "../src/lib/screenVisit";
 import { chipQuery, refinersFor, SURPRISE_ME, type Chip, type Refiner } from "../src/lib/moodChips";
-import { clearVoiceSet, setVoiceSet } from "../src/lib/voiceSignals";
+import { addToVoiceSet, clearVoiceSet, setVoiceSet } from "../src/lib/voiceSignals";
 import {
   getAnonymousClientId,
   loadPrefsForCategory,
@@ -621,6 +621,9 @@ export default function Page() {
   // S16 — early paint: the five are on screen, their "vs." lines are
   // still being written.
   const [linesPending, setLinesPending] = useState(false);
+  // S45 — an AI search whose cards are still landing: how many, and which
+  // search (anything that replaces the search ends it by itself).
+  const [landing, setLanding] = useState<{ searchId: number; n: number } | null>(null);
   // S17 — the results header: what this set answers (the chips, or the
   // typed/spoken words in quotes). Data, never copy.
   const [resultsHeader, setResultsHeader] = useState<string | null>(null);
@@ -668,7 +671,7 @@ export default function Page() {
     { dish: string; detectedItem?: string } | null
   >(null);
 
-  // S41 — the set a shared card opened ("Open Rekomendr"): after its
+  // S41 — the set a shared card opened ("5 more like this"): after its
   // picks, one quiet line offers the home screen (browser only, and only
   // when the ask is due). Any other set on screen drops the line.
   const [cardAskFor, setCardAskFor] = useState<SnapResult | null>(null);
@@ -814,7 +817,8 @@ export default function Page() {
   // S3.1 — true while a search, snap or typed-reks request is in flight;
   // the build-skew reload never interrupts one.
   const busyRef = useRef(false);
-  busyRef.current = loading || snapLoading || reksPending;
+  const coming = landing && landing.searchId === searchIdRef.current ? landing.n : 0;
+  busyRef.current = loading || snapLoading || reksPending || coming > 0;
   const resetToHomeRef = useRef<() => void>(() => {});
   // S26a — the wordmark lives in the layout's top bar now; it asks the
   // page to come home.
@@ -928,6 +932,7 @@ export default function Page() {
       const name = anchor.detected_item.name;
       const rawCategory = anchor.detected_item.category;
       const draft = draftOf("mlt", `More like ${name}`);
+      const isBookCard = !anchor.media && goToCategoryFor(rawCategory) === "books";
       const seed: MltSeed | null = anchor.media
         ? {
             category: anchor.media.kind === "movie" ? "Movies" : "TV Shows",
@@ -936,7 +941,9 @@ export default function Page() {
             tmdbKind: anchor.media.kind,
             tmdbId: anchor.media.id,
           }
-        : null;
+        : isBookCard // S46 — a shared book opens as a typed one does (§2.14)
+          ? { category: "Books", name, year: null, tmdbKind: null, tmdbId: null }
+          : null;
       setMltSeed(seed);
       const barCat = barCategoryForSnap(rawCategory);
       if (barCat) setBarCategoryHint((h) => ({ value: barCat, n: h.n + 1 }));
@@ -974,7 +981,7 @@ export default function Page() {
       if (shown) {
         askOn = shown;
       } else {
-        const late = anchor.media ? await fetchTypedReks(anchor.media, null, true) : await fetchCardReks(anchor);
+        const late = anchor.media ? await fetchTypedReks(anchor.media, null, true) : await fetchCardReks(anchor, { standalone: isBookCard });
         if (snapId !== snapIdRef.current) return;
         setLateReks(late);
         setReksPending(false);
@@ -1164,6 +1171,7 @@ export default function Page() {
     if (!file) return;
 
     const snapId = ++snapIdRef.current;
+    const startedAt = new Date().toISOString(); // S45 — the snap's wait counts
     clearMlt(); // S31 — a snap starts a new set
     startCompareOff();
     lastActivityRef.current = Date.now();
@@ -1231,7 +1239,7 @@ export default function Page() {
         if (screen) {
           snapAbort.abort();
           incrementSnapCount();
-              showScreen(screen, bar);
+              showScreen(screen, bar, startedAt);
           return;
         }
       }
@@ -1248,7 +1256,7 @@ export default function Page() {
       setSnapResult(data);
       incrementSnapCount();
       rememberSet(
-        draftOf("snap", `Snapped: ${data.detected_item.name}`),
+        { ...draftOf("snap", `Snapped: ${data.detected_item.name}`), at: startedAt },
         data.detected_item.category,
         picksFromSnap(shownList(data), data.detected_item.category),
         snapRestoreOf(data, null, false)
@@ -1280,7 +1288,7 @@ export default function Page() {
 
   // S15 — a snapped streaming screen's set, shown in the search lane: the
   // cards, the Steer by row (movie and TV go-tos both), and the header.
-  const showScreen = (screen: ScreenAnswer, bar: string) => {
+  const showScreen = (screen: ScreenAnswer, bar: string, startedAt: string) => {
     searchIdRef.current++; // a search still in flight must not land over it
     slotReqRef.current = null;
     screenRef.current = { titles: screen.titles, service: screen.service };
@@ -1301,7 +1309,7 @@ export default function Page() {
     // S36 — what was read: the service whose screen it was, else its first title.
     const read = screen.service || screen.reks[0]?.title;
     if (read) {
-      rememberSet(draftOf("snap", `Snapped: ${read}`), cat, picksFromReks(screen.reks, cat), searchRestoreOf(screen.reks, cat, null));
+      rememberSet({ ...draftOf("snap", `Snapped: ${read}`), at: startedAt }, cat, picksFromReks(screen.reks, cat), searchRestoreOf(screen.reks, cat, null));
     }
   };
 
@@ -1355,6 +1363,8 @@ export default function Page() {
       void handleSearch(last.query, last.cat, last.meta, undefined, undefined, last.parsedMood, { rerun: true });
       return;
     }
+    // S45 — still landing: the finished set gets these references' lines.
+    if (landing && landing.searchId === searchIdRef.current) return;
     const searchId = ++searchIdRef.current;
     const base = stripCompareLines(pageReksRef.current);
     setReks(base);
@@ -1653,6 +1663,7 @@ export default function Page() {
       // its "vs." line against that reference.
       const bookRefs = nextCategory === "Books" && !mlt ? refsFor("Books") : [];
       let next: { reks: Rek[]; notice?: string };
+      let grew = false; // S45 — the cards went up one at a time
       if (bookRefs.length) {
         const seedNames = new Set(bookRefs.map((r) => r.name.trim().toLowerCase()));
         const seeded = await getMoreLikeThisSet({
@@ -1672,12 +1683,30 @@ export default function Page() {
           dislikedTitles: prefs.dislikedTitles,
           watchedTitles: Array.from(watchedNow),
           shortlist: prefs.shortlist,
+          // S45 — each pick goes up as soon as it is written and checked.
+          onCards: (list) => {
+            if (searchId !== searchIdRef.current) return false;
+            grew = true;
+            if (voice) {
+              if (list.length === 1) setVoiceSet(voice.moodId, [list[0].title]);
+              else addToVoiceSet(list[list.length - 1].title);
+            }
+            setReks(list);
+            setLanding({ searchId, n: 5 - list.length });
+            setLoading(false);
+            return true;
+          },
         });
       }
-      if (searchId !== searchIdRef.current) return;
+      if (searchId !== searchIdRef.current) {
+        // Left while its cards were landing: those were seen all the same.
+        if (next.reks.length) noteSetShown(nextCategory, next.reks.map((r) => r.title));
+        return;
+      }
+      setLanding(null);
 
       noteSetShown(nextCategory, next.reks.map((r) => r.title));
-      if (voice) setVoiceSet(voice.moodId, next.reks.map((r) => r.title));
+      if (voice && !grew) setVoiceSet(voice.moodId, next.reks.map((r) => r.title));
       setReks(next.reks);
       rememberReks(next.reks, nextCategory);
       // S1.5 — two different empties, two different voices. A set the
@@ -1971,17 +2000,17 @@ export default function Page() {
   );
 
   // S36 — a card's More like this inside a set is a search too.
-  const rememberCardMlt = (seedTitle: string, list: Rek[], seed: MltSeed | null) => {
+  const rememberCardMlt = (seedTitle: string, list: Rek[], seed: MltSeed | null, startedAt: string) => {
     const cat = category;
-    rememberSet(draftOf("mlt", `More like ${seedTitle}`), cat, picksFromReks(list, cat), {
+    rememberSet({ ...draftOf("mlt", `More like ${seedTitle}`), at: startedAt }, cat, picksFromReks(list, cat), {
       ...searchRestoreOf(list, cat, resultsHeaderRef.current),
       mltSeed: seed,
       slot: null,
     } as SearchRestore);
   };
-  const rememberChain = (chainedName: string, set: SnapResult, seed: MltSeed | null) => {
+  const rememberChain = (chainedName: string, set: SnapResult, seed: MltSeed | null, startedAt: string) => {
     const cat = set.detected_item.category;
-    rememberSet(draftOf("mlt", `More like ${chainedName}`), seed?.category ?? cat, picksFromSnap(shownList(set), cat), snapRestoreOf(set, seed, false));
+    rememberSet({ ...draftOf("mlt", `More like ${chainedName}`), at: startedAt }, seed?.category ?? cat, picksFromSnap(shownList(set), cat), snapRestoreOf(set, seed, false));
   };
 
   // S24a — "Compare to" in the results header: Movies/TV/Books sets with a
@@ -2125,6 +2154,7 @@ export default function Page() {
                 onWatched={handleWatched}
                 onWatchedChange={handleWatchedChange}
                 linesPending={linesPending}
+                coming={coming}
                 watchPendingTitle={watchPendingTitle}
                 watchFailedTitle={watchFailedTitle}
                 /* S17 — the Steer by row is gone (S24a: Compare to in the
