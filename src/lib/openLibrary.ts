@@ -14,7 +14,8 @@
 export type BookQuery = { title: string; author?: string | null; isbn?: string | null; year?: number | null };
 // `found`: Open Library has a book of this exact (normalized) title — the
 // book-card mint requires it (S43). A cover is not required for that.
-export type BookCover = { coverUrl: string | null; author: string | null; found?: boolean };
+// `outage`: Open Library didn't answer, so `found: false` says nothing (S44).
+export type BookCover = { coverUrl: string | null; author: string | null; found?: boolean; outage?: true };
 
 const UA = "Rekomendr/1.0 (+https://www.rekomendr.ai)";
 const SEARCH = "https://openlibrary.org/search.json";
@@ -123,7 +124,7 @@ export async function lookupBook(q: BookQuery, now = Date.now()): Promise<BookCo
     if (!author && Array.isArray(doc?.author_name) && typeof doc!.author_name![0] === "string") author = doc!.author_name![0];
     if (!r || !r.ok) {
       // An outage is not a miss: don't remember it.
-      return { coverUrl, author, found };
+      return { coverUrl, author, found, outage: true };
     }
   }
   const value = { coverUrl, author, found };

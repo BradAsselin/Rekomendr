@@ -60,6 +60,9 @@ async function open(browser, { watched = [], saved = [] } = {}) {
       return json({ ok: true, facts: [] });
     }
     if (p === "/api/screen") return json({ screen: null });
+    // S44 — a tapped book has its own anchor now; "not one book" keeps
+    // these checks on the search-lane cards they are about.
+    if (p === "/api/reksnap" && body.typed) return json({ anchor: null });
     if (p === "/api/reksnap") {
       return json({
         detected_item: { name: "Rebecca", description: "A shy companion marries a widower.", category: "books", year: 1938 },

@@ -2042,7 +2042,15 @@ const RekSnapResults: React.FC<Props> = ({
 
   // S31 — Movies/TV More like this: the tapped title, unchecked, over
   // the five; checked, each card carries the "vs." line for it.
-  const mediaCat = result?.media ? (result.media.kind === "movie" ? "Movies" : "TV Shows") : null;
+  // S44 — a book typed by name (or tapped in a list) too: the page names
+  // it as the seed; a snapped book has none and is unchanged.
+  const mediaCat = result?.media
+    ? result.media.kind === "movie"
+      ? "Movies"
+      : "TV Shows"
+    : isBookCategory(result?.detected_item.category)
+      ? "Books"
+      : null;
   // S32 — a chained Movies/TV/Books card is the seed once its set lands.
   const activeSeed = chainSeed ?? (mltSeed && mediaCat && mltSeed.category === mediaCat ? mltSeed : null);
   const mediaMlt = useMltCompare(
@@ -2199,7 +2207,13 @@ const RekSnapResults: React.FC<Props> = ({
   // TMDb-path media anchors offer Similar only; a row with one pill is not
   // a choice (the S2.1 precedent). S9: wine anchors drop the tabs too —
   // the reks sit straight under the price chips.
-  const showModePills = !anchorIsHealthMedical && !result.media && !anchorIsWine;
+  // S44 — so does a book that came by name or by a shared card: the other
+  // two lists were never written, so their pills would open on nothing.
+  const bookSimilarOnly =
+    isBookCategory(result.detected_item.category) &&
+    result.results.uses.length === 0 &&
+    result.results.alternatives.length === 0;
+  const showModePills = !anchorIsHealthMedical && !result.media && !anchorIsWine && !bookSimilarOnly;
 
   // "uses"-mode cards push through to a recipe only when the anchor is
   // actually something you eat or drink. S1.5 flipped this from a

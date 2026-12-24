@@ -376,8 +376,11 @@ const SavedPage: React.FC = () => {
           className="fixed inset-0 z-[60] flex flex-col bg-white text-gray-900"
           style={{ paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}
         >
-          <div className="mx-auto flex w-full max-w-xl items-center gap-1 border-b border-gray-200 px-2">
-            <div role="tablist" className="flex flex-1">
+          {/* S44 — four equal columns, the count under its label, and an ×
+              that never shrinks: side by side, the labels and counts were
+              wider than a phone and pushed the × off the right edge. */}
+          <div className="mx-auto flex w-full max-w-xl items-center border-b border-gray-200 pl-2 pr-1">
+            <div role="tablist" className="grid min-w-0 flex-1 grid-cols-4">
               {TABS.map((t) => (
                 <button
                   key={t}
@@ -385,16 +388,16 @@ const SavedPage: React.FC = () => {
                   role="tab"
                   aria-selected={tab === t}
                   onClick={() => setTab(t)}
-                  className={`flex h-12 items-center gap-1 border-b-2 px-3 text-[15px] ${
+                  className={`flex h-12 min-w-0 flex-col items-center justify-center border-b-2 px-0.5 text-[14px] leading-tight ${
                     tab === t ? "border-[#3B6BD4] font-semibold text-gray-900" : "border-transparent text-gray-500"
                   }`}
                 >
-                  {tabLabel(t)}
-                  {tabCount[t] > 0 && <span className="text-[13px] font-normal text-gray-400">{tabCount[t]}</span>}
+                  <span className="max-w-full truncate">{tabLabel(t)}</span>
+                  {tabCount[t] > 0 && <span className="text-[12px] font-normal text-gray-500">{tabCount[t]}</span>}
                 </button>
               ))}
             </div>
-            <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="flex h-11 w-11 items-center justify-center text-gray-500">
+            <button type="button" onClick={() => setOpen(false)} aria-label="Close" data-testid="saved-close" className="flex h-12 w-12 shrink-0 items-center justify-center text-gray-600">
               <X size={22} />
             </button>
           </div>

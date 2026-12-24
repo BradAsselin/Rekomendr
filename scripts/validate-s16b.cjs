@@ -195,7 +195,7 @@ const readNdjson = async (res) => {
   console.log("\n7. The page: typed moods → slots; titles, Books and Wine unchanged");
   const page = read("app/page.tsx");
   // S19a — a spoken mood arrives parsed (parsedMood): no second parse, no title check.
-  check("parse runs beside the prefs read and the title check", /Promise\.all\(\[\s*loadPrefsForCategory\(nextCategory\),\s*typedText && !parsedMood \? resolveTypedAnchor\(typedText, nextCategory\) : Promise\.resolve\(null\),\s*parsedMood\s*\? Promise\.resolve\(parsedMood\)\s*: typedMood\s*\? parseTypedMood\(typedText, nextCategory\)\s*: Promise\.resolve\(null\),/.test(page), true);
+  check("parse runs beside the prefs read and the title check", /Promise\.all\(\[\s*loadPrefsForCategory\(nextCategory\),\s*typedText && !parsedMood \? resolveTypedAnchor\(typedText, nextCategory, mlt\) : Promise\.resolve\(null\),\s*parsedMood\s*\? Promise\.resolve\(parsedMood\)\s*: typedMood\s*\? parseTypedMood\(typedText, nextCategory\)\s*: Promise\.resolve\(null\),/.test(page), true);
   check("typed moods only on Movies/TV, never on a chip or steer run", /const typedMood =\s*!slotReq && !!typedText && \(nextCategory === "Movies" \|\| nextCategory === "TV Shows"\);/.test(page), true);
   const iAnchor = page.indexOf("if (typedAnchor) {");
   const iPlan = page.indexOf("const plan = slotPlanFromMood(mood);");

@@ -792,3 +792,24 @@ _(Session 41 merged as `3baa0bc`, PR #136, after the preview check: `pw-s41-get-
 - All 65 validator suites, tsc, lint and build pass. s15-screen, s18b, s18c, s42-books, s4a and s7 were updated where they pinned the old behavior.
 
 **§0 check: consistent.** Books now share and read like the rest; the cover lookup carries a title and nothing about the person.
+
+## Session 44 — The lists' ×; books by name — 2026-12-24 — branch auto/s44-lists-close-typed-books (cloud session)
+
+**Brief (Brad, in chat):** the × on the Watched/Saved lists is off the screen, so a list can't be closed without picking something; typing Moby Dick on Books gives books about the sea, not Moby Dick.
+
+### SHIPPED
+- **Lists:** the four tabs with their counts side by side were wider than a phone and pushed the × off the right edge (383–405 px on a 390 px screen with short lists; 408–430 with long ones). Now four equal columns, the count under its label, and an × that never shrinks (48 px).
+- **Books by name:** `resolveTypedAnchor` had no Books branch, so every title ran the theme search; a book tapped in Favorites, Saved, Read or Recent went the same way.
+  - `/api/reksnap` `typed.kind: "book"`: a classify call (one specific book?), Open Library must hold that title, and the snap prompt's own `detected_item` for the card's text (voice unchanged; the stream stops there). Genre and mood words never ask. A tapped title skips the classify.
+  - The five come from the existing re-roll with `standalone: true`, minus read and disliked titles. "Compare to [Title] ☐" sits above them. No Use it for / Instead try pills when those lists are empty.
+- **New model instruction (not app wording):** `TYPED_BOOK_CLASSIFIER` and the one-line typed-book note, both modeled on wine's.
+
+### TESTS
+- New `validate-s44-typed-books` 18/18 and `pw-s44-lists-books` 42/42 (320, 375, 390, 430 px). All 66 suites, tsc, lint and build pass.
+- `validate-typed-category` pinned "Books never resolves a typed anchor"; Brad changed that rule. s9, s16b, s42 literal checks and a pw-s43 stub updated.
+- Not run: pw-s31/s32/s33 (live TMDb) and any real model or Open Library call. pw-s29's logo position is 5 px off here without the iPhone font, the same on main.
+
+### PROMOTION
+No env, SQL or migration changes.
+
+**§0 check: consistent.** Asking for a book by name gives that book. Open Library is sent the title and author, nothing about the person.
