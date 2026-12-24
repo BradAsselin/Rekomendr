@@ -444,7 +444,7 @@ async function readTaste(clientId: string, kind: MediaKind): Promise<Taste> {
       .eq("client_id", clientId)
       .ilike("category", escapeLike(laneLabel))
       .order("created_at", { ascending: false })
-      .limit(300),
+      .limit(1000),
     reader
       .from("reksnap_signals")
       .select("item_name, item_category, action, created_at")
@@ -452,7 +452,7 @@ async function readTaste(clientId: string, kind: MediaKind): Promise<Taste> {
       .in("item_category", snapCats)
       .gte("created_at", cutoff)
       .order("created_at", { ascending: false })
-      .limit(100),
+      .limit(500),
   ]);
 
   const liked: string[] = [];

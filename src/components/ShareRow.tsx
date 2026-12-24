@@ -185,7 +185,10 @@ const ShareRow: React.FC<Props> = ({
       <div
         className={
           anchor
-            ? "-mt-1 mb-2 flex items-center justify-end gap-3 px-1 text-sm"
+            ? // S48 — clear of the card above it: the row was drawn for a card
+              // with space under it, and today's has none, so its top four
+              // pixels sat behind the frame. The button is easier to hit too.
+              "mt-1 mb-2 flex items-center justify-end gap-3 px-1 text-sm"
             : "mt-2 flex items-center justify-end gap-3 text-sm"
         }
       >
@@ -215,7 +218,7 @@ const ShareRow: React.FC<Props> = ({
           disabled={share.status === "working"}
           className={
             anchor
-              ? "font-medium text-blue-300 sm:text-[#1E3A8A] hover:underline disabled:opacity-60"
+              ? "-mr-1 px-1 py-2 font-medium text-blue-300 sm:text-[#1E3A8A] hover:underline disabled:opacity-60"
               : "font-medium text-[#1E3A8A] hover:underline disabled:opacity-60"
           }
         >

@@ -27,6 +27,7 @@ import {
   maybeSimulateOpenAIFailure,
   openAIFailureResponse,
 } from "../../../src/lib/openaiFailure";
+import { loadWineDislikes } from "../../../src/lib/wineDislikes";
 import { capGate } from "../../../src/lib/apiUsage";
 import { logDbError } from "../../../src/lib/dbError";
 import { mediaKindFor } from "../../../src/lib/snapTitleGuard";
@@ -1601,43 +1602,22 @@ function cleanWineInput(raw: unknown): WineInput {
 // Every wine this client ever thumbed down — the never-return memory
 // (Brad: "Remember dislikes (e.g. Decoy) so they never return"). Unlike
 // the 60-day shading block this is a GUARANTEE, so it is not windowed.
-// Raced, because a snap must not hang on history; a timeout is logged
-// (the visit's own rejected list still holds within the visit).
-async function loadWineDislikes(clientId: string): Promise<string[]> {
-  const reader = await getSignalsReader();
-  if (!reader) return [];
-  const { data, error } = await reader
-    .from("reksnap_signals")
-    .select("item_name, item_category")
-    .eq("client_id", clientId)
-    .eq("action", "dislike")
-    .order("created_at", { ascending: false })
-    .limit(500);
-  if (error) {
-    logDbError("reksnap wine dislikes read", error);
-    return [];
-  }
-  if (!Array.isArray(data)) return [];
-  return data
-    .filter(
-      (r) =>
-        typeof r?.item_name === "string" &&
-        r.item_name.trim() &&
-        isWineCategory(typeof r.item_category === "string" ? r.item_category : "")
-    )
-    .map((r) => (r.item_name as string).trim());
-}
-
+// S48 — from both lanes, newest word first (src/lib/wineDislikes.ts).
+// Bounded, because a snap must not hang on history; past the guard (S19c's
+// 2.5 s) the visit's own rejected list still holds, and the log says so.
+const WINE_DISLIKES_GUARD_MS = 2500;
 const raceWineDislikes = (clientId: string | null): Promise<string[]> =>
   !clientId
     ? Promise.resolve([])
     : Promise.race([
-        loadWineDislikes(clientId).catch(() => []),
+        getSignalsReader()
+          .then((reader) => (reader ? loadWineDislikes(reader, clientId) : []))
+          .catch(() => []),
         new Promise<string[]>((resolve) =>
           setTimeout(() => {
             console.warn("[wine] dislike memory timed out — visit list only");
             resolve([]);
-          }, 1500)
+          }, WINE_DISLIKES_GUARD_MS)
         ),
       ]);
 

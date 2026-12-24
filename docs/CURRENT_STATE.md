@@ -2,16 +2,16 @@
 
 One page. Read it at the top of every session, before the session log; update it at the end (charter §3.14). The session log is the history; this page is the present.
 
-**Updated:** 2026-12-24, Session 47.
+**Updated:** 2026-12-24, Session 48.
 
 ## Last session
+- **Session 48** — the TV-lane check, wine's short sets, category words ("books about…"), synopsis-only movie and show cards, a code review — 2026-12-24 — branch `auto/s48-tv-wine-review` (holds Session 47 too).
 - **Session 47** — a short wine set is topped up once; a foreign edition's cover gives way to an English one — 2026-12-24 — branch `auto/s47-wine-five-covers`.
-- **Session 46** — a book asked for by name has the Books cards' voice and its own cover; a shared card's button reads "5 more like this" — 2026-12-24 — same branch and PR as Session 45 (#143).
-- **Session 45** — an AI search shows each pick as it's written and stops at five; More like this and snaps are timed from the tap — 2026-12-24 — branch `auto/s45-ai-search-streams`.
-- **Next free session number: 48.**
+- **Sessions 45–46** — AI searches show each pick as it's written; books by name read like the other book cards; "5 more like this" — 2026-12-24 — PR #143.
+- **Next free session number: 49.**
 
 ## Production
-- `origin/release/v2` is at `b8eb4e9` (PR #142, 2026-12-24): Sessions 1–44 are live. Sessions 45–46 (PR #143) and 47 are waiting.
+- `origin/release/v2` is at `b8eb4e9` (PR #142, 2026-12-24): Sessions 1–44 are live. 45–46 (#143) are on main; 47 (#144) and 48 are waiting.
 
 ## Models (as `/api/health` reports, 2026-11-10)
 - Opus 5.5: shelf.
@@ -22,7 +22,7 @@ One page. Read it at the top of every session, before the session log; update it
 ## What the app does today
 1. **Home:** centered logo, ⋯ menu (with Add to Home Screen in a browser), four list tiles (Favorites, Watched — "Read" in Books, Recent, Saved), a search box with Go, genre and vibe chip rows, one split Say it / Snap it square with a rotating nudge (or, once, "Put Rekomendr on your home screen"). Fits one screen.
 2. **Lists:** Favorites (starred go-tos), Watched, Recent, Saved; a hint line on each and a › on every row; tapping a title opens its card and starts More like this.
-3. **Search types:** typed words, spoken words, chips (genre + vibe), a typed or spoken title, and snaps (a bottle, a poster, a TV screen, a product). Movies, TV, Books and Wine.
+3. **Search types:** typed words, spoken words, chips (genre + vibe), a typed or spoken title, and snaps (a bottle, a poster, a TV screen, a product). Movies, TV, Books and Wine. Words that name a category move the bar to it (S48).
 4. **Wine shelf:** snap a shelf → "This shelf · most popular" top card with its own line, five picks with taste bars and price bands, a This shelf list to compare against.
 5. **Compare to (§2.14):** one "Compare to [Reference] ☐/☑" row above the picks, "+" for up to three references; descriptions always stand alone and comparison lives only in the "vs." line (and wine's orange ring). Off by default, except wine with a typed or snapped bottle.
 6. **Recent:** every search with its five picks, on the device only; reopening makes no request; opened picks get a blue dot.
@@ -39,16 +39,16 @@ One page. Read it at the top of every session, before the session log; update it
 - Test rows cleaned 2026-11-10 (Session 39): 3,484 rows deleted across 11 tables, backup `backups/2026-11-10-1221-s39.sql`; 0 test-pattern rows left.
 - Real-device counts before 2026-11-10 are overstated: early browser tests (S2 chain, 2026-10-11) used real-format ids and cannot be separated.
 
+## Open items (Session 48's review)
+- `next` 14 gets no more security fixes (they start at 15.5): upgrade in its own PR. The image resizer, the worst of it, is off (S48).
+- `/api/openai` takes the prompt from the browser: with a made-up device id anyone could spend the AI credit, 300 calls a day per id. Building prompts on the server is the fix; a monthly limit in the Anthropic console is the backstop.
+- Dead code for Build 5: `/api/vision`, `app_backup*`, `test-supabase.*`, `public/index.html`, the old React pages and nine unused components, `react-router-dom`.
+
 ## Open items (Sessions 45–47)
-- "books about the sea" on the Movies bar searches Movies (S47).
-- Shared movie cards' second paragraph still uses the photo lane's details voice (S47).
 - A snapped book cover still gets the photo read's short text; typed and tapped books have the Books voice (S46).
-- Needs one live check on the preview: "books about the sea" on the Books bar should show its first card well before the fifth. The real time to the first card isn't measured yet.
+- `pw-s31`, `pw-s32`, `pw-s33` read TMDb live and haven't run since S43.
 - Movies/TV throw the AI's write-up away for TMDb's synopsis; asking only for titles there would be faster still. A prompt change: Brad's call, after a side-by-side.
 - "Time to results" for More like this and snaps read about 0 s before Session 45 and will look slower after it; that's the timing being fixed.
-
-## Open items (Session 44)
-- Needs one live check on the preview (the build ran without keys): type Moby Dick, a misspelling, "books about the sea", and a series name on the Books bar; run `pw-s31`, `pw-s32`, `pw-s33` there (they read TMDb live).
 
 ## Open items (Sessions 41–42)
 - S41 migration done (S42b). The iOS 27 Safari steps are verified against Apple's guide, not on a real iPhone.

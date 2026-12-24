@@ -76,7 +76,7 @@ export async function POST(req: Request): Promise<Response> {
     .from("user_likes")
     .select("id, created_at")
     .eq("client_id", clientId)
-    .ilike("category", category)
+    .ilike("category", category.replace(/([\\%_])/g, "\\$1"))
     .eq("title", title)
     .eq("action", action)
     .order("created_at", { ascending: false });

@@ -195,7 +195,7 @@ const readNdjson = async (res) => {
   console.log("\n7. The page: typed moods → slots; titles, Books and Wine unchanged");
   const page = read("app/page.tsx");
   // S19a — a spoken mood arrives parsed (parsedMood): no second parse, no title check.
-  check("parse runs beside the prefs read and the title check", /Promise\.all\(\[\s*loadPrefsForCategory\(nextCategory\),\s*typedText && !parsedMood \? resolveTypedAnchor\(typedText, nextCategory, mlt\) : Promise\.resolve\(null\),\s*parsedMood\s*\? Promise\.resolve\(parsedMood\)\s*: typedMood\s*\? parseTypedMood\(typedText, nextCategory\)\s*: Promise\.resolve\(null\),/.test(page), true);
+  check("parse runs beside the prefs read and the title check", /Promise\.all\(\[\s*loadPrefsForCategory\(nextCategory\),\s*typedText && !parsedMood && !opts\?\.asked \? resolveTypedAnchor\(typedText, nextCategory, mlt\) : Promise\.resolve\(null\),\s*parsedMood\s*\? Promise\.resolve\(parsedMood\)\s*: typedMood\s*\? parseTypedMood\(typedText, nextCategory\)\s*: Promise\.resolve\(null\),/.test(page), true);
   check("typed moods only on Movies/TV, never on a chip or steer run", /const typedMood =\s*!slotReq && !!typedText && \(nextCategory === "Movies" \|\| nextCategory === "TV Shows"\);/.test(page), true);
   const iAnchor = page.indexOf("if (typedAnchor) {");
   const iPlan = page.indexOf("const plan = slotPlanFromMood(mood);");
@@ -256,14 +256,20 @@ const readNdjson = async (res) => {
     }
   })();
   const range = mergedB ? "a7665a2 6beb7a6" /* S16b's own range (#60; main moved on) */ : execSync("git merge-base main HEAD", { cwd: root, encoding: "utf8" }).trim();
-  const promptDiff = execSync(`git diff ${range} -- src/lib/mediaReks.ts src/lib/voiceMood.ts src/lib/screenSnap.ts`, { cwd: root, encoding: "utf8" });
+  const promptDiff = execSync(`git diff ${range} -- src/lib/voiceMood.ts src/lib/screenSnap.ts`, { cwd: root, encoding: "utf8" });
   // S45 — the engine's code moves on; its prompt is what this pins.
   const [from, to] = range.split(" ");
   const promptOf = (ref) => {
     const s = ref ? execSync(`git show ${ref}:src/engine/rekomendrEngine.ts`, { cwd: root, encoding: "utf8" }) : require("fs").readFileSync(require("path").join(root, "src/engine/rekomendrEngine.ts"), "utf8");
     return s.replace(/\r\n/g, "\n").split("function buildAIPrompt(")[1].split("`.trim();\n}")[0];
   };
-  check("prompts untouched (mediaReks, voiceMood, engine, screen read)", [promptDiff, promptOf(from) === promptOf(to)], ["", true]);
+  // S48 — mediaReks: everything above its taste read (which rows are read
+  // is not the prompt).
+  const chooserOf = (ref) => {
+    const s = ref ? execSync(`git show ${ref}:src/lib/mediaReks.ts`, { cwd: root, encoding: "utf8" }) : require("fs").readFileSync(require("path").join(root, "src/lib/mediaReks.ts"), "utf8");
+    return s.replace(/\r\n/g, "\n").split("TASTE — server-side read")[0];
+  };
+  check("prompts untouched (mediaReks, voiceMood, engine, screen read)", [promptDiff, chooserOf(from) === chooserOf(to), promptOf(from) === promptOf(to)], ["", true, true]);
   const diff = execSync(`git diff ${range} -- src app`, { cwd: root, encoding: "utf8" })
     .split("\n")
     .filter((l) => l.startsWith("+") && !l.startsWith("+++") && !/^\+\s*(\/\/|\/\*|\*)/.test(l))

@@ -56,6 +56,8 @@ const handle = countErrors("search", handleSearch);
 // (rekomendrEngine.ts sizing note).
 const SEARCH_MAX_TOKENS = 6000;
 
+const MAX_PROMPT_CHARS = 100_000;
+
 const SEARCH_SYSTEM = "You are a recommendation engine. Return only valid JSON.";
 
 // S45 — the same call, its picks sent one NDJSON line each as the model
@@ -163,6 +165,13 @@ async function handleSearch(req: Request): Promise<Response> {
        V1 MAGIC MODE (prompt based)
     ------------------------------ */
     if (typeof body?.prompt === "string" && body.prompt.trim()) {
+      // S48 (the code review) — a search prompt is never near this long.
+      // The prompt still arrives from the browser, so its size is bounded.
+      if (body.prompt.length > MAX_PROMPT_CHARS) {
+        console.warn("[search] refused — prompt too long", { chars: body.prompt.length });
+        return Response.json({ error: "Request too long" }, { status: 413 });
+      }
+
       // Callers (e.g. backfill) may request a tighter, JSON-constrained
       // response. Defaults preserve the original behavior for everything else.
       const temperature =

@@ -69,6 +69,7 @@ import { isHealthMedical } from "../src/lib/categoryGates";
 import { goTosFor, logGoToEvent, syncGoTos } from "../src/lib/goTos";
 import { goToCategoryFor, BAR_CATEGORY } from "../src/lib/goToCategory";
 import { publishBarCategory } from "../src/lib/barCategory";
+import { askedCategory } from "../src/lib/askedCategory";
 
 // S24a — what steers a recipe: the person's own words naming a title
 // (S13c, never stored) first, then the refs chosen in "Compare to…".
@@ -310,6 +311,22 @@ function typedTextFromQuery(query: string): string {
 function laneFromQuery(query: string): string | null {
   const parts = (query || "").includes("||") ? query.split("||") : query.split("|");
   return (parts[1] || "").trim() || null;
+}
+
+// One known title as the card (TMDb only, no model call): a go-to's tile,
+// or the title the mood parse read in misspelt words (S48).
+async function openTitle(t: { kind: "movie" | "tv" | null; id: number | null; name: string; category: Category }): Promise<SnapResult | null> {
+  try {
+    const res = await fetch("/api/anchor", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "open", ...t, clientId: getAnonymousClientId() }),
+    });
+    const data = await res.json().catch(() => null);
+    return res.ok && data?.anchor?.detected_item ? (data.anchor as SnapResult) : null;
+  } catch {
+    return null;
+  }
 }
 
 // S3.0 — does the typed text name one specific title (movies/TV, against
@@ -1086,25 +1103,7 @@ export default function Page() {
     setSearchError(null);
     setSnapLoading(true);
     setBarCategoryHint((h) => ({ value: BAR_CATEGORY[t.category], n: h.n + 1 }));
-    let anchor: SnapResult | null = null;
-    try {
-      const res = await fetch("/api/anchor", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "open",
-          kind: t.tmdbKind,
-          id: t.tmdbId,
-          name: t.name,
-          category: BAR_CATEGORY[t.category],
-          clientId: getAnonymousClientId(),
-        }),
-      });
-      const data = await res.json().catch(() => null);
-      anchor = res.ok && data?.anchor?.detected_item ? (data.anchor as SnapResult) : null;
-    } catch {
-      anchor = null;
-    }
+    const anchor = await openTitle({ kind: t.tmdbKind, id: t.tmdbId, name: t.name, category: BAR_CATEGORY[t.category] });
     if (snapId !== snapIdRef.current) return;
     if (!anchor?.media) {
       console.warn("[go-to-open] fallback to the typed search", { category: t.category });
@@ -1391,7 +1390,9 @@ export default function Page() {
     // Compare to references don't steer it or add lines; it starts off.
     // S36 — `mltName`: the title a More like this started from (Recent's
     // "More like [Title]"); `rerun`: a Compare to re-run, never an entry.
-    opts?: { mlt?: boolean; mltName?: string; rerun?: boolean }
+    // S48 — `asked`: the words named this category ("books about the sea"
+    // on the Movies bar), so they are a request, never a title.
+    opts?: { mlt?: boolean; mltName?: string; rerun?: boolean; asked?: boolean }
   ) => {
     const searchId = ++searchIdRef.current;
     const mlt = !!opts?.mlt;
@@ -1475,9 +1476,9 @@ export default function Page() {
       // (both in flight at once); a title still wins.
       const typedMood =
         !slotReq && !!typedText && (nextCategory === "Movies" || nextCategory === "TV Shows");
-      const [prefs, typedAnchor, mood] = await Promise.all([
+      const [prefs, namedAnchor, mood] = await Promise.all([
         loadPrefsForCategory(nextCategory),
-        typedText && !parsedMood ? resolveTypedAnchor(typedText, nextCategory, mlt) : Promise.resolve(null),
+        typedText && !parsedMood && !opts?.asked ? resolveTypedAnchor(typedText, nextCategory, mlt) : Promise.resolve(null),
         parsedMood
           ? Promise.resolve(parsedMood)
           : typedMood
@@ -1485,6 +1486,26 @@ export default function Page() {
             : Promise.resolve(null),
       ]);
       if (searchId !== searchIdRef.current) return;
+
+      let typedAnchor = namedAnchor;
+      if (typedText && !typedAnchor && !parsedMood && !mlt && !opts?.rerun) {
+        if (mood?.isTitle && mood.goTo) {
+          // S48 — not a title as spelt, but every word is one the parse knew
+          // ("ted laso", "curb", "only murders"): that title is the card.
+          typedAnchor = await openTitle({ kind: mood.goTo.tmdbKind ?? null, id: mood.goTo.tmdbId ?? null, name: mood.goTo.name, category: mood.category });
+          if (searchId !== searchIdRef.current) return;
+        }
+        // S48 — the words name another category: that's the search, and the
+        // bar moves with it.
+        const asked = typedAnchor || opts?.asked ? null : askedCategory(typedText);
+        if (asked && asked !== nextCategory) {
+          console.info("[asked-category]", { bar: nextCategory, asked });
+          clearIfCategoryChanged(asked);
+          setBarCategoryHint((h) => ({ value: asked, n: h.n + 1 }));
+          const screenMood = asked === "Movies" || asked === "TV Shows" ? mood ?? undefined : undefined;
+          return await handleSearch(`${asked}||||${typedText}||mode:ai`, asked, undefined, undefined, voice, screenMood, { asked: true });
+        }
+      }
 
       if (typedAnchor) {
         const snapId = snapIdRef.current;
@@ -1766,6 +1787,13 @@ export default function Page() {
   // the closest lanes first; never an error.
   const handleVoice = async (transcript: string, bar: string): Promise<VoiceAnswer | null> => {
     const started = Date.now();
+    // S48 — spoken books: the words run as the typed book search ("books
+    // about the sea" on any bar, or anything said on the Books bar).
+    const booksSearch = async (asked: boolean): Promise<VoiceAnswer> => {
+      await handleSearch(`Books||||${transcript}||mode:ai`, "Books", undefined, undefined, { moodId: null, said: transcript }, undefined, { asked });
+      return { mapped: true, category: "Books", laneLabel: null, refinerLabel: null, closest: [] };
+    };
+    if (askedCategory(transcript) === "Books") return booksSearch(true);
     let data: any = null;
     try {
       const res = await fetch("/api/mood", {
@@ -1796,6 +1824,7 @@ export default function Page() {
     }
     if (!data?.ok) return null;
     const cat: string = data.category;
+    if (cat === "Books") return booksSearch(false);
     if (!data.mapped || (cat !== "Movies" && cat !== "TV Shows" && cat !== "Wine")) {
       console.info("[voice] mood not mapped — showing the words", { closest: data.closest?.length ?? 0 });
       return { mapped: false, category: cat, laneLabel: null, refinerLabel: null, closest: data.closest ?? [] };
