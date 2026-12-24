@@ -24,7 +24,7 @@
 //
 // S41 (docs/2026-11-22_get_the_app_launch.md, board H1) — the page AROUND
 // the card changed: the header carries the logo, who sent it, and two
-// buttons, Open Rekomendr and Get the app; Save reads "Save it for later";
+// buttons, 5 more like this (S46; it read "Open Rekomendr") and Get the app; Save reads "Save it for later";
 // the last line is "Find more like this →". The snapshot text is printed
 // exactly as before (§2.13). The page links the static manifest, so an
 // icon added from here opens the app's home ("/"), never this card.
@@ -246,15 +246,16 @@ function cardPage(row: SnapshotRow, origin: string, media: CardMediaView | null,
     `<svg aria-hidden="true" width="14" height="18" viewBox="0 0 14 18"><path d="M1.5 1.5h11v15L7 12.5 1.5 16.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>` +
     `Save it for later</a>`;
 
-  // S41 — Open Rekomendr: the app, with this card as the anchor on top and
+  // S41 — the main button: the app, with this card as the anchor on top and
   // its picks below (no save). A plain link, so it works with no script.
+  // S46 (Brad, 2026-12-24) — it says what the friend gets, not our name.
   const openHref = `/?card=${esc(row.id)}`;
   const header =
     `<div class="hd-top">${LOGO}` +
     (sender ? `<span class="sent">${esc(sentLabel(sender))}</span>` : "") +
     `</div>` +
     `<div class="hd-btns">` +
-    `<a class="hb primary" href="${openHref}" data-open-app>Open Rekomendr</a>` +
+    `<a class="hb primary" href="${openHref}" data-open-app>5 more like this</a>` +
     `<button type="button" class="hb getapp" data-get-app>${ADD_ICON}Get the app</button>` +
     `</div>` +
     `<div class="free">Free · no App Store needed · find more like this one</div>`;
@@ -274,7 +275,7 @@ function cardPage(row: SnapshotRow, origin: string, media: CardMediaView | null,
     `<p>${esc(row.short_description)}</p>` +
     (row.long_description ? `<p>${esc(row.long_description)}</p>` : "") +
     (isMedia && media?.watch ? watchBlock(media.watch, link) : "") +
-    // The quiet invitation: the same door as Open Rekomendr. A relative
+    // The quiet invitation: the same door as the main button. A relative
     // link keeps the visitor on whatever host served the page.
     `<div class="own"><a href="${openHref}" data-open-app>Find more like this →</a></div>` +
     `</article>` +

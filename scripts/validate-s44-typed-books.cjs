@@ -41,10 +41,10 @@ const seed = (f, exports) => {
 };
 seed(path.join(OUT, "src/lib/apiUsage.js"), { capGate: async () => null });
 
-// The model: a classify answer, and the snap read as a stream.
+// The model: a classify answer, and the card's text (S46: src/lib/bookVoice.ts).
 let calls = [];
 let classify = { specific: true, name: "Moby Dick", author: "Herman Melville" };
-let readCategory = "books";
+let known = true; // the writer knows this book
 const LINE = "A one-legged captain bends a whole crew to one white whale. Slow and briny, with whole chapters given to rope and bone.";
 const llm = require(path.join(OUT, "src/lib/llm.js"));
 const real = { ...llm };
@@ -53,11 +53,7 @@ seed(path.join(OUT, "src/lib/llm.js"), {
   llmCall: async (o, onText) => {
     calls.push({ step: o.step, user: o.user, stream: !!onText, system: o.system });
     if (o.step === "classify") return { text: JSON.stringify(classify), usage: null, finishReason: "stop", refusal: "" };
-    const head = `{"detected_item":{"name":"Moby-Dick","description":${JSON.stringify(LINE)},"category":"${readCategory}"}`;
-    onText?.(head);
-    await new Promise((r) => setTimeout(r, 5));
-    if (o.signal?.aborted) throw new Error("aborted");
-    return { text: head, usage: null, finishReason: "stop", refusal: "" };
+    return { text: JSON.stringify({ short: known ? LINE : "" }), usage: null, finishReason: "stop", refusal: "" };
   },
 });
 
@@ -94,9 +90,9 @@ const ask = async (text, extra = {}) => {
   const { verifyAnchor } = require(path.join(OUT, "src/lib/mintToken.js"));
   const att = { name: "Moby Dick", category: "books", short: LINE, long: null, clientId: CLIENT };
   check("the token holds for this text and no other", [verifyAnchor(att, r.body.detected_item_token), verifyAnchor({ ...att, short: "Else." }, r.body.detected_item_token)], [true, false]);
-  check("one classify, one streamed read", calls.map((c) => [c.step, c.stream]), [["classify", false], ["vision", true]]);
-  check("the read is told the title and author", /"Moby Dick" by Herman Melville/.test(calls[1].user), true);
-  check("the read uses the snap prompt, unchanged", calls[1].system.startsWith("You are a taste-aware recommendation engine reading a single photo."), true);
+  check("one classify, one card text", calls.map((c) => c.step), ["classify", "lines"]);
+  check("the writer is told the title and author", calls[1].user, "Book: Moby Dick\nAuthor: Herman Melville");
+  check("S46: written in the Books cards' voice, not the photo read's", [calls[1].system.includes("TELL THE STORY"), calls[1].system.includes("reading a single photo")], [true, false]);
   check("Open Library gets title and author only", [...new URL(ol[0]).searchParams.keys()].sort(), ["author", "fields", "limit", "title"]);
   check("no client id leaves for Open Library", ol.some((u) => u.includes(CLIENT)), false);
 
@@ -117,16 +113,16 @@ const ask = async (text, extra = {}) => {
   r = await ask("piranesi");
   check("Open Library down: the title still lands", r.body.detected_item?.name, "Piranesi");
   olMode = "hit";
-  readCategory = "movies";
+  known = false;
   classify = { specific: true, name: "Jaws", author: null };
   r = await ask("jaws");
-  check("a read that lands outside books is never an anchor", [r.body.anchor, r.body.fallback], [null, "unreadable"]);
-  readCategory = "books";
+  check("a book the writer doesn't know is never given a made-up card", [r.body.anchor, r.body.fallback], [null, "unreadable"]);
+  known = true;
 
   out("\nA title tapped in a list");
   olMode = "miss";
   r = await ask("My Friend's Zine", { known: true });
-  check("known: no classify, and it lands without Open Library", [r.body.detected_item?.name, calls.map((c) => c.step)], ["My Friend's Zine", ["vision"]]);
+  check("known: no classify, and it lands without Open Library", [r.body.detected_item?.name, calls.map((c) => c.step)], ["My Friend's Zine", ["lines"]]);
   r = await ask("Classic", { known: true });
   check("known: a genre word that is a title in the list lands", r.body.detected_item?.name, "Classic");
 

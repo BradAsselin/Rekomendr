@@ -671,7 +671,7 @@ export default function Page() {
     { dish: string; detectedItem?: string } | null
   >(null);
 
-  // S41 — the set a shared card opened ("Open Rekomendr"): after its
+  // S41 — the set a shared card opened ("5 more like this"): after its
   // picks, one quiet line offers the home screen (browser only, and only
   // when the ask is due). Any other set on screen drops the line.
   const [cardAskFor, setCardAskFor] = useState<SnapResult | null>(null);
@@ -932,6 +932,7 @@ export default function Page() {
       const name = anchor.detected_item.name;
       const rawCategory = anchor.detected_item.category;
       const draft = draftOf("mlt", `More like ${name}`);
+      const isBookCard = !anchor.media && goToCategoryFor(rawCategory) === "books";
       const seed: MltSeed | null = anchor.media
         ? {
             category: anchor.media.kind === "movie" ? "Movies" : "TV Shows",
@@ -940,7 +941,9 @@ export default function Page() {
             tmdbKind: anchor.media.kind,
             tmdbId: anchor.media.id,
           }
-        : null;
+        : isBookCard // S46 — a shared book opens as a typed one does (§2.14)
+          ? { category: "Books", name, year: null, tmdbKind: null, tmdbId: null }
+          : null;
       setMltSeed(seed);
       const barCat = barCategoryForSnap(rawCategory);
       if (barCat) setBarCategoryHint((h) => ({ value: barCat, n: h.n + 1 }));
@@ -978,7 +981,7 @@ export default function Page() {
       if (shown) {
         askOn = shown;
       } else {
-        const late = anchor.media ? await fetchTypedReks(anchor.media, null, true) : await fetchCardReks(anchor);
+        const late = anchor.media ? await fetchTypedReks(anchor.media, null, true) : await fetchCardReks(anchor, { standalone: isBookCard });
         if (snapId !== snapIdRef.current) return;
         setLateReks(late);
         setReksPending(false);

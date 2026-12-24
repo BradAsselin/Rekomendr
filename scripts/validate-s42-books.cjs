@@ -79,7 +79,7 @@ const bar = require(path.join(OUT, "src/lib/barCategory.js"));
   out("\n1. The cover lookup");
   check("URLs: ISBN cover first, then the search — title, author and ISBN only", ol.bookLookupUrls({ title: "Magpie Murders", author: "Anthony Horowitz", isbn: "978-0-06-264522-1", year: 2016 }), [
     "https://covers.openlibrary.org/b/isbn/9780062645221-M.jpg?default=false",
-    "https://openlibrary.org/search.json?title=Magpie+Murders&author=Anthony+Horowitz&limit=8&fields=title%2Cauthor_name%2Ccover_i%2Cfirst_publish_year",
+    "https://openlibrary.org/search.json?title=Magpie+Murders&author=Anthony+Horowitz&limit=20&fields=title%2Cauthor_name%2Ccover_i%2Cfirst_publish_year%2Cedition_count",
   ]);
   const params = (u) => [...new URL(u).searchParams.keys()].sort();
   check("…the search's only person-free parameters (no year, no id)", params(ol.bookLookupUrls({ title: "Dracula", year: 1897 })[0]), ["fields", "limit", "title"]);
@@ -146,7 +146,7 @@ const bar = require(path.join(OUT, "src/lib/barCategory.js"));
   check("covers load with no referrer; posters unchanged", [pt.includes('referrerPolicy={url ? "no-referrer" : undefined}'), pt.includes("`https://image.tmdb.org/t/p/w185${path}`")], [true, true]);
   check("no prompt edits (engine prompt text untouched)", (() => {
     // S45 — the prompt function itself, whatever else moves in the engine.
-    const promptOf = (s) => s.replace(/\r\n/g, "\n").split("function buildAIPrompt(")[1].split("\n}\n")[0];
+    const promptOf = (s) => s.replace(/\r\n/g, "\n").split("function buildAIPrompt(")[1].split("`.trim();\n}")[0];
     return promptOf(execFileSync("git", ["show", "origin/main:src/engine/rekomendrEngine.ts"], { cwd: ROOT, maxBuffer: 1 << 26 }).toString()) === promptOf(src("src/engine/rekomendrEngine.ts"));
   })(), true);
 

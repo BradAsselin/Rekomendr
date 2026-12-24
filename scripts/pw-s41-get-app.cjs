@@ -96,7 +96,7 @@ const noScroll = (page) => page.evaluate(() => document.documentElement.scrollHe
       const { ctx, page, rec } = await context(browser, { width: 390, height: 844 });
       const res = await page.goto(`${BASE}/a/${CARD}`, { waitUntil: "networkidle" });
       check("an existing shared card still loads", res.status(), 200);
-      check("header: logo, Open Rekomendr, Get the app, the free line", await page.evaluate(() => [!!document.querySelector("header .logo"), document.querySelector("header .hb.primary")?.textContent, document.querySelector("header .getapp")?.textContent, document.querySelector("header .free")?.textContent]), [true, "Open Rekomendr", "Get the app", "Free · no App Store needed · find more like this one"]);
+      check("header: logo, 5 more like this, Get the app, the free line", await page.evaluate(() => [!!document.querySelector("header .logo"), document.querySelector("header .hb.primary")?.textContent, document.querySelector("header .getapp")?.textContent, document.querySelector("header .free")?.textContent]), [true, "5 more like this", "Get the app", "Free · no App Store needed · find more like this one"]);
       check("the two buttons sit side by side", await page.evaluate(() => { const a = document.querySelector(".hb.primary").getBoundingClientRect(); const b = document.querySelector(".getapp").getBoundingClientRect(); return Math.abs(a.top - b.top) < 2 && a.right <= b.left; }), true);
       check("Save reads 'Save it for later'", (await page.textContent("a.save")).trim(), "Save it for later");
       check("no horizontal scroll at 390", await page.evaluate(() => document.documentElement.scrollWidth <= 390), true);
@@ -127,11 +127,11 @@ const noScroll = (page) => page.evaluate(() => document.documentElement.scrollHe
     if (CARD) {
       const { ctx, page } = await context(browser, { width: 390, height: 844 }, { standalone: true });
       await page.goto(`${BASE}/a/${CARD}`, { waitUntil: "networkidle" });
-      check("standalone: Get the app and its line hidden, Open Rekomendr fills the row", await page.evaluate(() => [getComputedStyle(document.querySelector(".getapp")).display, getComputedStyle(document.querySelector(".free")).display, Math.round(document.querySelector(".hb.primary").getBoundingClientRect().width) >= 340]), ["none", "none", true]);
+      check("standalone: Get the app and its line hidden, 5 more like this fills the row", await page.evaluate(() => [getComputedStyle(document.querySelector(".getapp")).display, getComputedStyle(document.querySelector(".free")).display, Math.round(document.querySelector(".hb.primary").getBoundingClientRect().width) >= 340]), ["none", "none", true]);
       await ctx.close();
     }
 
-    console.log("\nH3 — Open Rekomendr lands on the anchor");
+    console.log("\nH3 — 5 more like this lands on the anchor");
     {
       const { ctx, page, rec } = await context(browser, { width: 390, height: 844 });
       await page.goto(`${BASE}/?card=${FAKE_CARD}`, { waitUntil: "networkidle" });
