@@ -67,7 +67,7 @@ import {
 } from "../src/lib/recentSearches";
 import { isHealthMedical } from "../src/lib/categoryGates";
 import { goTosFor, logGoToEvent, syncGoTos } from "../src/lib/goTos";
-import { BAR_CATEGORY } from "../src/lib/goToCategory";
+import { goToCategoryFor, BAR_CATEGORY } from "../src/lib/goToCategory";
 import { publishBarCategory } from "../src/lib/barCategory";
 
 // S24a — what steers a recipe: the person's own words naming a title
@@ -198,7 +198,13 @@ const BOOT_HAD_CLIENT_ID = (() => {
 // S4b — a shared card opened in the app: its reks. Media cards use the
 // TMDb chooser (same as a typed title); anything else re-rolls the anchor
 // through the existing text-only chain, under the token the card carries.
-async function fetchCardReks(anchor: SnapResult): Promise<{ reks: SnapRek[]; notice?: string }> {
+// S44 — a typed book's five come this way too: standalone lines (§2.14),
+// and never a title the person has read or passed on.
+async function fetchCardReks(
+  anchor: SnapResult,
+  opts: { standalone?: boolean; exclude?: string[] } = {}
+): Promise<{ reks: SnapRek[]; notice?: string }> {
+  const drop = new Set((opts.exclude ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean));
   if (anchor.media) return fetchTypedReks(anchor.media, null);
   try {
     const res = await fetch("/api/reksnap", {
@@ -211,7 +217,9 @@ async function fetchCardReks(anchor: SnapResult): Promise<{ reks: SnapRek[]; not
           mode: "similar",
           trail: [],
           rejectedNames: [],
-          excludeNames: [],
+          // The prompt hears the first 60; the filter below holds them all.
+          excludeNames: (opts.exclude ?? []).slice(0, 60),
+          ...(opts.standalone ? { standalone: true } : {}),
           clientId: getAnonymousClientId(),
           anchorToken: anchor.detected_item_token,
         },
@@ -232,6 +240,7 @@ async function fetchCardReks(anchor: SnapResult): Promise<{ reks: SnapRek[]; not
       .filter((r): r is { name: string; description?: unknown; category?: unknown; token?: unknown } =>
         !!r && typeof (r as { name?: unknown }).name === "string" && !!(r as { name: string }).name.trim()
       )
+      .filter((r) => !drop.has(r.name.trim().toLowerCase()))
       .map((r, i) => ({
         name: r.name,
         description: typeof r.description === "string" ? r.description : "",
@@ -307,8 +316,35 @@ function laneFromQuery(query: string): string | null {
 // TMDb) or one specific wine? Null = not a title; the search runs as
 // before. A media lookup that fails is treated as "not a title" (the
 // server logs it); a wine whose generation fails speaks its failure.
-async function resolveTypedAnchor(text: string, category: Category): Promise<SnapResult | null> {
+// S44 — or one specific book (`known`: the title came from a list, so it is
+// one already).
+async function resolveTypedAnchor(text: string, category: Category, known = false): Promise<SnapResult | null> {
   const clientId = getAnonymousClientId();
+  if (category === "Books") {
+    try {
+      const res = await fetch("/api/reksnap", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ typed: { text, clientId, kind: "book", ...(known ? { known: true } : {}) } }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data?.fallback) {
+        console.warn("[typed-anchor] book fallback to search", { status: res.status, reason: data?.fallback ?? data?.reason ?? null });
+      }
+      if (!res.ok || !data?.detected_item || !data?.results) return null;
+      // The bar's category wins, as on Wine: only a book lands here.
+      if (goToCategoryFor(data.detected_item.category) !== "books") {
+        console.warn("[typed-anchor] books bar got a non-book anchor — book search instead");
+        return null;
+      }
+      return data as SnapResult;
+    } catch (err) {
+      console.warn("[typed-anchor] book fallback to search — request failed", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return null;
+    }
+  }
   if (category === "Movies" || category === "TV Shows") {
     try {
       const res = await fetch("/api/anchor", {
@@ -1431,7 +1467,7 @@ export default function Page() {
         !slotReq && !!typedText && (nextCategory === "Movies" || nextCategory === "TV Shows");
       const [prefs, typedAnchor, mood] = await Promise.all([
         loadPrefsForCategory(nextCategory),
-        typedText && !parsedMood ? resolveTypedAnchor(typedText, nextCategory) : Promise.resolve(null),
+        typedText && !parsedMood ? resolveTypedAnchor(typedText, nextCategory, mlt) : Promise.resolve(null),
         parsedMood
           ? Promise.resolve(parsedMood)
           : typedMood
@@ -1446,7 +1482,9 @@ export default function Page() {
         setLateReks(null);
         // Media anchors arrive without reks (TMDb only, no model call) and
         // fetch them next; a typed wine arrives whole.
-        const needsReks = !!typedAnchor.media && typedAnchor.results.similar.length === 0;
+        // S44 — so does a typed book (its five are the re-roll's).
+        const isBook = !typedAnchor.media && nextCategory === "Books";
+        const needsReks = (!!typedAnchor.media || isBook) && typedAnchor.results.similar.length === 0;
         setReksPending(needsReks);
         setLoading(false);
         // S36 (charter §2.14) — a typed or spoken title is met on its own
@@ -1462,16 +1500,23 @@ export default function Page() {
               tmdbKind: media.kind,
               tmdbId: media.id,
             }
-          : null;
+          : isBook
+            ? { category: "Books", name: typedAnchor.detected_item.name, year: null, tmdbKind: null, tmdbId: null }
+            : null;
         const seed = mlt ? mltSeedRef.current ?? titleSeed : titleSeed;
         if (titleSeed && !mlt) {
           setMltWine(false);
           setMltSeed(titleSeed);
         }
         const anchorCat = typedAnchor.detected_item.category;
-        if (needsReks && media) {
+        if (needsReks) {
           const lane = laneFromQuery(query);
-          const late = await fetchTypedReks(media, lane, true);
+          const late = media
+            ? await fetchTypedReks(media, lane, true)
+            : await fetchCardReks(typedAnchor, {
+                standalone: true,
+                exclude: [...prefs.watchedTitles, ...prefs.dislikedTitles],
+              });
           if (searchId !== searchIdRef.current || snapId !== snapIdRef.current) return;
           setLateReks(late);
           setReksPending(false);

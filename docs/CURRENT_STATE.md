@@ -2,14 +2,15 @@
 
 One page. Read it at the top of every session, before the session log; update it at the end (charter §3.14). The session log is the history; this page is the present.
 
-**Updated:** 2026-11-22, Session 43.
+**Updated:** 2026-12-24, Session 44.
 
 ## Last session
+- **Session 44** — the lists' × back on screen; a book typed by name (or tapped in a list) lands as the anchor — 2026-12-24 — branch `auto/s44-lists-close-typed-books`.
 - **Session 43** — Book follow-ups: the empty Read list in Books, Share on book cards (their own line, the Open Library cover and author on the card page), snapped books on the typed-book card, "You liked this in …" on Movies/TV — 2026-11-22 — PR and SHA in the session log.
 - **Session 42** — Books get the Movies/TV card: Open Library covers, author line, ☆ · Save · ×, "Read it" / "Read", the Watched tile reads Read in Books — 2026-11-22 — PR #137, merged as `9016b34`.
 - **Session 41** — Get the app: shared card header, the home-screen sheet, Open Rekomendr lands in the app, the home ask, wine Compare to by color — 2026-11-22 — PR #136, merged as `3baa0bc`. Migration run by Brad 2026-11-22 (backup `backups/2026-11-22-1659-s41.sql`): eight count kinds live, every block as expected (S42b).
 - Before them: **Session 40** — Measure (Build 2) — 2026-11-10 — PR #132, `f5c0ee1`; migration run by Brad.
-- **Next free session number: 44.**
+- **Next free session number: 45.**
 
 ## Production
 - `origin/release/v2` contains all of `origin/main` as of 2026-11-01 (promotion PR #127, `f6a42f8`; main was at `0dea5fa`). Sessions 26–37 are live.
@@ -40,6 +41,10 @@ One page. Read it at the top of every session, before the session log; update it
 - Every test client id starts with `anon_agent_`. `/api/stats` and the readout exclude that prefix; any other prefix counts as a real person.
 - Test rows cleaned 2026-11-10 (Session 39): 3,484 rows deleted across 11 tables, backup `backups/2026-11-10-1221-s39.sql`; 0 test-pattern rows left.
 - Real-device counts before 2026-11-10 are overstated: early browser tests (S2 chain, 2026-10-11) used real-format ids and cannot be separated.
+
+## Open items (Session 44)
+- Needs one live check on the preview (the build ran without keys): type Moby Dick, a misspelling, "books about the sea", and a series name on the Books bar; run `pw-s31`, `pw-s32`, `pw-s33` there (they read TMDb live).
+- A shared BOOK card opened in the app still asks for its five without the standalone flag and shows no Compare to row (§2.14); typed and tapped books are right.
 
 ## Open items (Sessions 41–42)
 - S41 migration done (S42b). The iOS 27 Safari steps are verified against Apple's guide, not on a real iPhone.

@@ -20,7 +20,7 @@ function check(name, got, want) {
 console.log("1. Tabs: gone for wine, kept for everything else");
 check(
   "tab row gated on !anchorIsWine (health + TMDb gates unchanged)",
-  src.includes("const showModePills = !anchorIsHealthMedical && !result.media && !anchorIsWine;"),
+  src.includes("const showModePills = !anchorIsHealthMedical && !result.media && !anchorIsWine && !bookSimilarOnly;"),
   true
 );
 check("the three tabs still exist for other anchors", /\{ mode: "uses", label: "Use it for" \}/.test(src), true);

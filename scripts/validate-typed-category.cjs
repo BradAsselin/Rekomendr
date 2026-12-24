@@ -250,7 +250,8 @@ const visionCalls = () => ai.calls.filter(isRead).length;
   check("the TMDb resolve call sits only inside the Movies/TV branch", mediaGate >= 0 && anchorAt > mediaGate && anchorAt < wineGate && fn.split('fetch("/api/anchor"').length === 2, true);
   check("the Wine bar calls only the wine path", fn.slice(wineGate).includes('fetch("/api/reksnap"') && !fn.slice(wineGate).includes("/api/anchor"), true);
   check("the Wine bar refuses a non-wine anchor", /data\.media \|\| !isWineCategory\(data\.detected_item\.category\)/.test(fn), true);
-  check("Books never resolves a typed anchor (falls to the books search)", [...fn.matchAll(/if \(category === "([^"]+)"/g)].map((m) => m[1]), ["Movies", "Wine"]);
+  // S44 (Brad, 2026-12-24) — "Moby Dick" on the Books bar lands on Moby Dick.
+  check("Books resolves its own typed anchor, through /api/reksnap", [...fn.matchAll(/if \(category === "([^"]+)"/g)].map((m) => m[1]), ["Books", "Movies", "Wine"]);
 
   out(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

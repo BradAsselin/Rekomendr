@@ -31,6 +31,7 @@ import { logDbError } from "../../../src/lib/dbError";
 import { mediaKindFor } from "../../../src/lib/snapTitleGuard";
 import { extractCompleteArray, extractCompleteObject } from "../../../src/lib/jsonEarly";
 import {
+  isGenreOrMood,
   loadMediaBundle,
   mediaCategoryFor,
   mediaConfigured,
@@ -40,6 +41,7 @@ import { chooseMediaReks, guardTaste } from "../../../src/lib/mediaReks";
 import { normalizeTitle } from "../../../src/lib/tmdbVerify";
 import { withRekTokens } from "../../../src/lib/rekTokens";
 import { goToCategoryFor } from "../../../src/lib/goToCategory";
+import { lookupBook } from "../../../src/lib/openLibrary";
 import { dropComparingSentences, dropComparingWineSentences } from "../../../src/lib/standaloneLine";
 import { recordServer } from "../../../src/lib/measure";
 import { parseWithRetry } from "../../../src/lib/parseRetry";
@@ -1443,6 +1445,111 @@ async function classifyTypedWine(raw: unknown): Promise<string | null> {
 }
 
 // ---------------------------------------------------------------------------
+// S44 — BOOK BY NAME ("Moby Dick" typed on the Books bar, or a book tapped
+// in a list): the book itself lands as the anchor, as a typed movie or wine
+// does. TMDb doesn't know books, so the test is the wine lane's: a small
+// classify call, then Open Library must hold a book of that title (a title
+// the model made up is never an anchor). Null = not one book; the search
+// runs on the words as before.
+//
+// The card's text is the snap prompt's own detected_item — the read a
+// photo of the cover gets, voice unchanged — and the stream stops the
+// moment it closes. The five follow from the client through the re-roll.
+// ---------------------------------------------------------------------------
+const TYPED_BOOK_CLASSIFIER =
+  "Decide whether the user's text names ONE specific book — its title, with or without the author, allowing for small misspellings (e.g. 'Moby Dick', 'the great gatsby', 'Project Hail Mary Andy Weir', 'Dune') — or describes something else: a genre, mood, topic, setting or reader ('cozy mystery', 'books about the sea', 'something like Gone Girl'), an author alone ('Stephen King') or a whole series ('Harry Potter', 'Jack Reacher'). When the text is both a common genre or mood phrase and some book's title, it is NOT a specific book.\n" +
+  'Return JSON only: { "specific": true | false, "name": "<the book\'s title only, as published, no subtitle>" | null, "author": string | null }';
+const TYPED_BOOK_SCHEMA = {
+  type: "object",
+  properties: {
+    specific: { type: "boolean" },
+    name: { anyOf: [{ type: "string" }, { type: "null" }] },
+    author: { anyOf: [{ type: "string" }, { type: "null" }] },
+  },
+  required: ["specific", "name", "author"],
+  additionalProperties: false,
+};
+
+async function classifyTypedBook(text: string): Promise<{ name: string; author: string | null } | null> {
+  const call = () =>
+    llmCall({
+      step: "classify",
+      temperature: 0,
+      maxTokens: 120,
+      system: TYPED_BOOK_CLASSIFIER,
+      user: text,
+      schema: TYPED_BOOK_SCHEMA,
+    });
+  const read = await parseWithRetry("typed-book", {}, call, call, (t) => JSON.parse(jsonText(t)));
+  if (!read.ok) {
+    console.warn("[typed-anchor] book classifier returned non-JSON — search as before");
+    return null;
+  }
+  const v: any = read.value;
+  const name = typeof v?.name === "string" ? v.name.trim().slice(0, 200) : "";
+  const author = typeof v?.author === "string" && v.author.trim() ? v.author.trim().slice(0, 120) : null;
+  const verdict = v?.specific === true && !!name;
+  console.info("[typed-anchor] book classify", { specific: verdict });
+  return verdict ? { name, author } : null;
+}
+
+async function handleTypedBook(typed: any): Promise<Response> {
+  const none = (fallback?: string) =>
+    Response.json({ anchor: null, ...(fallback ? { fallback } : {}) }, { status: 200 });
+  const text = typeof typed?.text === "string" ? typed.text.trim().slice(0, 200) : "";
+  if (!text) return none();
+  // A title tapped in a list is a title already: no classify call.
+  const known = typed?.known === true;
+  // The app's own genre and mood words are never a title (tmdbMedia.ts).
+  if (!known && isGenreOrMood(text)) return none();
+  const book = known ? { name: text, author: null } : await classifyTypedBook(text);
+  if (!book) return none();
+  if (healthLabelFromName(book.name)) return none();
+
+  // Both at once: is it a real book, and its card's text.
+  const controller = await startVisionStream(
+    `No photo this time: the user typed a book's title on the Books bar instead — "${book.name}"${
+      book.author ? ` by ${book.author}` : ""
+    }. Treat that named book as the item in the photo. It is a book: its category is books.`
+  );
+  const [found, early] = await Promise.all([
+    lookupBook({ title: book.name, author: book.author }).catch(() => null),
+    controller.detected.then((d) => {
+      controller.stop();
+      return d;
+    }),
+  ]);
+  // A failed read throws here (a named service failure keeps its reason).
+  if (!early) await controller.done();
+  // Open Library not answering isn't a "no"; its clear "no" is, unless the
+  // title came from the person's own list.
+  if (!known && found && !found.found && !found.outage) {
+    console.info("[typed-anchor] no such book on Open Library — search as before");
+    return none("not_found");
+  }
+  const short = typeof early?.description === "string" ? early.description.trim() : "";
+  const cat = typeof early?.category === "string" ? early.category.trim().toLowerCase() : "";
+  if (!short || goToCategoryFor(cat) !== "books") {
+    console.error("[typed-anchor] FALLBACK book read unusable — search ran instead", { category: cat || null, short: !!short });
+    return none("unreadable");
+  }
+  const clientId = cleanClientId(typed.clientId);
+  const token = clientId
+    ? signAnchor({ name: book.name, category: "books", short, long: null, clientId })
+    : null;
+  console.info("[typed-anchor] book by name", { name: book.name, known, openLibrary: !!found?.found });
+  return Response.json(
+    {
+      detected_item: { name: book.name, description: short, category: "books" },
+      ...(token ? { detected_item_token: token } : {}),
+      mode: "similar",
+      results: { similar: [], uses: [], alternatives: [] },
+    },
+    { status: 200 }
+  );
+}
+
+// ---------------------------------------------------------------------------
 // S8b — THE WINE SHELF. A wine anchor's Similar list comes from one wine
 // generator (src/lib/wineReks.ts) on every path — the first set, a price
 // chip, a thumbs-down replacement, More like this, the anchor re-roll —
@@ -1832,6 +1939,9 @@ async function handlePost(req: Request, hooks: SnapHooks = {}) {
       ? await capGate(typed.clientId, "reksnap-text")
       : await capGate(body?.clientId, "reksnap-vision");
     if (capped) return capped;
+
+    // S44 — a typed (or tapped) book by name.
+    if (typed?.kind === "book") return await handleTypedBook(typed);
 
     // Cross-session shading for the vision call: the category is unknown
     // until the model answers, so ALL recent groups ride the user message
