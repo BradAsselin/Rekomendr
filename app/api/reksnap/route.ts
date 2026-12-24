@@ -60,6 +60,7 @@ import {
   sameWine,
   stripPairingSentence,
   type PriceBand,
+  type RawWineRek,
   type PriceChip,
   type ShelfBottle,
   type WineAnchorInfo,
@@ -1707,7 +1708,7 @@ async function runWineSet(args: {
   // honest-short set is the price of a miss — never padding (§2.4).
   const count = args.kind === "backfill" ? 3 : 8;
   // S37 (charter §2.14) — wine descriptions stand alone.
-  const gen = await generateWineReks(STANDALONE_WINE_VOICE, {
+  const ask = {
     kind: args.kind,
     count,
     anchor,
@@ -1721,7 +1722,8 @@ async function runWineSet(args: {
     favorite: input.favorite,
     chained: args.chained,
     kept: args.kept,
-  });
+  };
+  const gen = await generateWineReks(STANDALONE_WINE_VOICE, ask);
   const anchorInfo = cleanAnchorInfo(
     gen.anchor,
     anchor.name,
@@ -1743,17 +1745,52 @@ async function runWineSet(args: {
     : null;
   // S37 — the prompt is pressure; this is the guarantee (the over-ask
   // covers a dropped pick, else the set ships honest-short).
-  const { reks, log } = finishWineReks(standaloneWineReks(gen.reks, [anchor.name, args.chained?.name, input.favorite?.name]), {
-    anchorName: anchor.name,
-    anchorCategory: anchor.category,
-    shelf: args.shelf,
-    shelfSnap: args.shelfSnap,
-    band,
-    seen,
-    disliked,
-    favoriteName: input.favorite?.name ?? null,
-    need: args.need,
-  });
+  const measured = [anchor.name, args.chained?.name, input.favorite?.name];
+  const finish = (raw: RawWineRek[], alsoSeen: string[], need: number) => {
+    const standing = standaloneWineReks(raw, measured);
+    const done = finishWineReks(standing, {
+      anchorName: anchor.name,
+      anchorCategory: anchor.category,
+      shelf: args.shelf,
+      shelfSnap: args.shelfSnap,
+      band,
+      seen: [...seen, ...alsoSeen],
+      disliked,
+      favoriteName: input.favorite?.name ?? null,
+      need,
+    });
+    return { reks: done.reks, log: { ...done.log, in: raw.length, droppedComparing: raw.length - standing.length } };
+  };
+  let { reks, log } = finish(gen.reks, [], args.need);
+
+  // S47 (Brad, 2026-12-24: Caymus came back with one pick) — a set the
+  // guarantees cut short is topped up once, as the AI search's is: told
+  // what was just offered, and now the price range too, which the first
+  // ask had to estimate. Every guarantee holds; a second miss ships
+  // honest-short. A one-card swap keeps its single ask.
+  let topUp: typeof log | null = null;
+  if (args.kind !== "backfill" && reks.length < args.need) {
+    const offered = gen.reks.map((r) => (typeof r?.name === "string" ? r.name.trim() : "")).filter(Boolean);
+    try {
+      const more = await generateWineReks(STANDALONE_WINE_VOICE, {
+        ...ask,
+        anchorPrice: anchorInfo.price,
+        anchorPriceSource: anchorInfo.priceSource,
+        band,
+        shelf: ask.shelf ? ask.shelf.filter((b) => !offered.some((n) => sameWine(n, b.name))) : null,
+        seen: [...seen, ...offered],
+      });
+      const second = finish(more.reks, reks.map((r) => r.name), args.need - reks.length);
+      topUp = second.log;
+      reks = [...reks, ...second.reks];
+      if (args.shelfSnap) reks = [...reks.filter((r) => r.wine.onShelf), ...reks.filter((r) => !r.wine.onShelf)];
+    } catch (err) {
+      console.warn("[wine] top-up failed — the short set ships", {
+        have: reks.length,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
   console.info("[wine] picks", {
     kind: args.kind,
     anchor: anchor.name,
@@ -1773,6 +1810,8 @@ async function runWineSet(args: {
         }
       : null,
     ...log,
+    ...(topUp ? { topUp } : {}),
+    shipped: reks.length,
   });
   if (reks.length < args.need) {
     console.warn("[wine] short set after guarantees", { kind: args.kind, out: reks.length, need: args.need });

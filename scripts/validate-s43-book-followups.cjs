@@ -146,7 +146,7 @@ const render = async (mod, id = book.id) => {
   check("a real book: signed, as Books, exactly the card's line", [r.ok, r.item], [true, { name: "Rebecca", category: "Books", short: line }]);
   check("…the token verifies as /api/save checks it (short only, this client)", verifyAnchor({ name: "Rebecca", category: "Books", short: line, long: null, clientId: "anon_agent_s43_x1" }, r.token), true);
   check("…and not for another client, or other text", [verifyAnchor({ name: "Rebecca", category: "Books", short: line, long: null, clientId: "anon_agent_other" }, r.token), verifyAnchor({ name: "Rebecca", category: "Books", short: line + "!", long: null, clientId: "anon_agent_s43_x1" }, r.token)], [false, false]);
-  check("…the lookup sent the title only", olCalls.every((u) => { const k = [...new URL(u).searchParams.keys()].sort().join(","); return k === "fields,limit,title"; }), true);
+  check("…the lookup sent the title only", olCalls.every((u) => { const k = [...new URL(u).searchParams.keys()].sort().join(","); return k === "fields,lang,limit,title"; }), true);
   r = await post({ action: "book-card", title: "A Book That Is Not There", short: line, clientId: "anon_agent_s43_x1" });
   check("not on Open Library: no card", [r.ok, r.reason, !!r.token], [false, "not_found", false]);
   r = await post({ action: "book-card", title: "The Maid", short: line, clientId: "anon_agent_s43_x1" });
