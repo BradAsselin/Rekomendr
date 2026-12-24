@@ -40,6 +40,7 @@ import { normalizeTitle } from "../../../src/lib/tmdbVerify";
 import { buildMoodPrompt, buildMoodUser, categoryFromWords, validateMood } from "../../../src/lib/voiceMood";
 import { conceptOf, resolveConcepts, type ResolvedConcept, type ResolvedTags } from "../../../src/lib/tmdbKeywords";
 import { tagEchoes } from "../../../src/lib/typedMoodGate";
+import { typedIsTitle } from "../../../src/lib/titleWords";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -201,6 +202,9 @@ async function handlePostUncounted(req: Request): Promise<Response> {
     keywords: keywords.resolved,
     unresolved: keywords.unresolved,
     goTo,
+    // S48 — the typed words are only this title, misspelt or cut short
+    // ("ted laso", "curb"): the page opens it as the card.
+    isTitle: source === "typed" && screen && titleKnown && typedIsTitle(transcript, goTo!.name),
     price: mood.price,
     mapped: mood.mapped,
     closest: mood.closest,

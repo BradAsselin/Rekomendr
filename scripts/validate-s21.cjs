@@ -274,8 +274,8 @@ const IMAGE = "data:image/jpeg;base64,AAAA";
 
   check("client: short twin renders healthAnchorShort on health", /short=\{\s*anchorIsHealthMedical\s*\?\s*healthAnchorShort\(result\.detected_item\.category\)/.test(src), true);
   check("client: the product name is not repeated in the short", /healthAnchorShort\([^)]*detected_item\.name/.test(src), false);
-  check("client: no long rendered on health", src.includes("long={anchorIsHealthMedical ? undefined : anchorLong ?? undefined}"), true);
-  check("client: no expand affordance on health", src.includes("expandable={!anchorIsHealthMedical}"), true);
+  check("client: no long rendered on health", src.includes("long={anchorIsHealthMedical || anchorIsMedia ? undefined : anchorLong ?? undefined}"), true);
+  check("client: no expand affordance on health", src.includes("expandable={!anchorIsHealthMedical && !anchorIsMedia}"), true);
   check("client: health anchor save never mints", /itemName === result\.detected_item\.name &&\s*!isHealthMedical\(/.test(src), true);
 
   out("\n7. S2.7: every pre-S2.7 wall word still walls, onto its label");

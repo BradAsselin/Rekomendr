@@ -27,6 +27,7 @@ import {
   cleanShelfRead,
   formatPrice,
   needsReferenceTaste,
+  oncePerProducer,
   type PriceBand,
   type RawWineRek,
   type ShelfBottle,
@@ -153,7 +154,9 @@ export type WineGenContext = {
 
 // The pressure tier is capped (§2.12); the response site holds the rest.
 const PROMPT_SEEN_CAP = 120;
-const PROMPT_DISLIKED_CAP = 60;
+const PROMPT_DISLIKED_CAP = 120;
+// S48 — above this, a wine isn't one a grocery store carries.
+const EVERYDAY_MAX = 40;
 
 export function buildWineReksPrompt(voice: string, ctx: WineGenContext): string {
   const lines: string[] = [];
@@ -175,6 +178,14 @@ export function buildWineReksPrompt(voice: string, ctx: WineGenContext): string 
     lines.push(
       "- Favor widely distributed labels that a typical US grocery or big-box store (Kroger, Safeway, Target, Costco, Total Wine) stocks over rare, allocated or winery-only bottles."
     );
+    // S48 (Brad, 2026-12-24: Caymus kept coming up short) — the store rule
+    // sent a $90 bottle's picks to the grocery aisle, and the price range
+    // then threw them out. The range decides; the store follows it.
+    if (!ctx.band || ctx.band.max > EVERYDAY_MAX) {
+      lines.push(
+        `- The PRICE range below comes first. When it sits above everyday bottles (about $${EVERYDAY_MAX} and up), pick well-known labels that really sell at that price in a good US wine shop, Total Wine or Costco — never a grocery label priced up to fit.`
+      );
+    }
   }
   lines.push(
     "- Name every pick as producer + wine, the way its label reads (\"Josh Cellars Cabernet Sauvignon\") — never a bare grape, region or style.",
@@ -265,7 +276,7 @@ export function buildWineReksUser(ctx: WineGenContext): string {
   if (ctx.kept.length) lines.push(`KEPT (the user liked or saved these): ${ctx.kept.join(", ")}`);
   lines.push(
     `NEVER REPEAT: ${ctx.seen.slice(-PROMPT_SEEN_CAP).join(", ") || "(none)"}`,
-    `DISLIKED: ${ctx.disliked.slice(0, PROMPT_DISLIKED_CAP).join(", ") || "(none)"}`
+    `DISLIKED: ${oncePerProducer(ctx.disliked).slice(0, PROMPT_DISLIKED_CAP).join(", ") || "(none)"}`
   );
   return lines.join("\n");
 }

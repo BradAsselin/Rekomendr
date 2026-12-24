@@ -200,7 +200,7 @@ for (const level of ["warn", "info", "error"]) console[level] = () => {};
   const page = read("app/page.tsx");
   check("a parsed mood carries keywords + the reference into the request", /\.\.\.\(keywords\.length \? \{ keywords \} : \{\}\),\s*\.\.\.\(goTo \? \{ reference: goTo\.name \} : \{\}\),/.test(page), true);
   check("voice runs the typed branch, parse in hand", /await handleSearch\(`\$\{cat\}\|\|\|\|\$\{transcript\}\|\|mode:ai`, cat, undefined, undefined, voice, data\);/.test(page), true);
-  check("…with no second parse and no title check", /typedText && !parsedMood \? resolveTypedAnchor/.test(page) && /parsedMood\s*\? Promise\.resolve\(parsedMood\)/.test(page), true);
+  check("…with no second parse and no title check", /typedText && !parsedMood && !opts\?\.asked \? resolveTypedAnchor/.test(page) && /parsedMood\s*\? Promise\.resolve\(parsedMood\)/.test(page), true);
   check("the slots request sends them", /\.\.\.\(req\.keywords\?\.length \? \{ keywords: req\.keywords \} : \{\}\),\s*\.\.\.\(req\.reference \? \{ reference: req\.reference \} : \{\}\),/.test(read("src/lib/slotsClient.ts")), true);
   // S24a — the request rides with the named title and the refs it was built with.
   check("backfills keep the same request (keywords ride slotReqRef)", /slotReqRef\.current = \{ req, named, refs( \}|, \.\.\.\(standalone)/.test(page), true); // S36: + the standalone flag

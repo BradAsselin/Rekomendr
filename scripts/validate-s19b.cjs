@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /* S19b — typed titles with subtitles (docs/s19-fast-moods-plan.md, Part B).
  * "Glass Onion" lands on Glass Onion: A Knives Out Mystery; an exact match
- * and the head matches compete, and a winner must lead by 1.25× or the
- * search runs. TMDb is a stub serving the vote counts measured on
+ * and the head matches compete. S48 — the plain name wins unless it is
+ * obscure, and a series opens at its start (validate-s48). TMDb is a stub serving the vote counts measured on
  * 2026-10-24.
  * Run: node scripts/validate-s19b.cjs */
 
@@ -70,21 +70,22 @@ const media = load("src/lib/tmdbMedia.ts", { "./tmdbVerify": verify });
   check('"Glass Onion" → the Knives Out mystery', name(await r("Glass Onion", "movie")), "Glass Onion: A Knives Out Mystery (2022)");
   check('"Dune" → still the 2021 film (1.79× Part Two)', name(await r("Dune", "movie")), "Dune (2021)");
   check('"Dune" under TV → still the 2021 film', name(await r("Dune", "tv")), "Dune (2021)");
-  check('"Spider-Man" → search (Homecoming 1.11× the 2002 film)', await r("Spider-Man", "movie"), null);
+  // S48 — the plain name beats its sequels and spin-offs (was: the AI search).
+  check('"Spider-Man" → the 2002 film', name(await r("Spider-Man", "movie")), "Spider-Man (2002)");
   check('"Lioness" → the show, unchanged', [name(await r("Lioness", "tv")), (await r("Lioness", "tv")).kind], ["Lioness (2023)", "tv"]);
   check('"Lioness" under Movies → still the show', (await r("Lioness", "movie")).kind, "tv");
-  check('"Mission Impossible" → search (Ghost Protocol vs 1996)', await r("Mission Impossible", "movie"), null);
+  check('"Mission Impossible" → the 1996 film', name(await r("Mission Impossible", "movie")), "Mission: Impossible (1996)");
   check('"John Wick" → 2014 (1.46× Chapter 2)', name(await r("John Wick", "movie")), "John Wick (2014)");
   check('"Knives Out" → Knives Out (Glass Onion\'s head is not Knives Out)', name(await r("Knives Out", "movie")), "Knives Out (2019)");
   check("a year still picks among head matches", name(await r("Dune 2024", "movie")), "Dune: Part Two (2024)");
   check("the vote floor holds for heads (Part Three, 0 votes)", name(await r("Dune 2026", "movie")), null);
 
   console.log("\n3. Ambiguity is a clean 'not a title', never a lookup error");
-  check("no lookupError on an ambiguous head", (await media.resolveTypedTitleChecked("Spider-Man", "movie")).lookupError, null);
+  check("no lookupError on a name with many parts", (await media.resolveTypedTitleChecked("Spider-Man", "movie")).lookupError, null);
   down = true;
   check("a failed TMDb still says so", (await media.resolveTypedTitleChecked("Glass Onion", "movie")).lookupError, "movie:http_503,tv:http_503");
   down = false;
-  check("the ambiguity is logged", read("src/lib/tmdbMedia.ts").includes('"[typed-anchor] ambiguous title — search"'), true);
+  check("a series opened at its start is logged", read("src/lib/tmdbMedia.ts").includes('"[typed-anchor] a series — opened at its start"'), true);
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

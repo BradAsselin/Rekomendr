@@ -18,6 +18,7 @@ if (typeof window !== "undefined") {
 import { createHash } from "crypto";
 import { ANCHOR_DETAIL_PROMPT, ANCHOR_DETAIL_SCHEMA } from "./anchorDetailPrompt";
 import { writeBookLong } from "./bookVoice";
+import { MEDIA_CATEGORIES } from "./categoryGates";
 import { goToCategoryFor } from "./goToCategory";
 import { jsonText, llmCall } from "./llm";
 import { isProductionRuntime } from "./envCheck";
@@ -32,6 +33,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export type CompletionOutcome =
   | "completed"
   | "already_rich"
+  | "synopsis_only"
   | "health_skipped"
   | "generation_failed"
   | "db_error";
@@ -52,6 +54,11 @@ export async function completeLongIfMissing(
     console.warn("[snapshot-completion] health category — skipped", { id: row.id });
     return "health_skipped";
   }
+
+  // S48 (Brad, 2026-12-24: "have tv drop the old style writing") — a movie
+  // or show card is its synopsis; nothing is written under it. Cards sent
+  // before this keep what they were sent with (§2.13).
+  if (MEDIA_CATEGORIES.has(row.item_category.trim().toLowerCase())) return "synopsis_only";
 
   // Charter §3.7 — a new generation site gets a dev-only fingerprint. The
   // search-lane markers don't apply to this prompt; its identity does: the

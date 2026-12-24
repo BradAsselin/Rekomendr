@@ -2490,8 +2490,11 @@ const RekSnapResults: React.FC<Props> = ({
           /* Media titles link out — same anchorIsMedia gate as the media
              verbs; expand stays reachable via "Show details". */
           titleHref={titleLinkFor(result.detected_item.name)}
-          long={anchorIsHealthMedical ? undefined : anchorLong ?? undefined}
-          expandable={!anchorIsHealthMedical}
+          /* S48 (Brad, 2026-12-24) — a movie or show has its whole synopsis
+             on the card already; the second paragraph behind "Show details"
+             was the old style of writing, so it's gone here. */
+          long={anchorIsHealthMedical || anchorIsMedia ? undefined : anchorLong ?? undefined}
+          expandable={!anchorIsHealthMedical && !anchorIsMedia}
           markerLine={anchorIsHealthMedical ? HEALTH_ANCHOR_LINE : undefined}
           /* S3.0 — the "where can I watch it?" answer, visible collapsed:
              one quiet line, one tap target (§2.6), opening the direct

@@ -93,7 +93,7 @@ const ask = async (text, extra = {}) => {
   check("one classify, one card text", calls.map((c) => c.step), ["classify", "lines"]);
   check("the writer is told the title and author", calls[1].user, "Book: Moby Dick\nAuthor: Herman Melville");
   check("S46: written in the Books cards' voice, not the photo read's", [calls[1].system.includes("TELL THE STORY"), calls[1].system.includes("reading a single photo")], [true, false]);
-  check("Open Library gets title and author only", [...new URL(ol[0]).searchParams.keys()].sort(), ["author", "fields", "limit", "title"]);
+  check("Open Library gets title and author only", [...new URL(ol[0]).searchParams.keys()].sort(), ["author", "fields", "lang", "limit", "title"]);
   check("no client id leaves for Open Library", ol.some((u) => u.includes(CLIENT)), false);
 
   out("\nWhat is not a title still searches");

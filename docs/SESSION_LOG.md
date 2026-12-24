@@ -869,3 +869,76 @@ No env, SQL or migration changes.
 No env, SQL or migration changes. Cards already shared keep their text and cover (§2.13).
 
 **§0 check: consistent.**
+
+## Session 47 — A short wine set asks once more; English covers — 2026-12-24 — branch auto/s47-wine-five-covers (cloud session)
+
+**Brief (Brad, in chat, with screenshots):** typing Caymus gave the anchor "but only one other card." His preview check of PR #143 went well (book text "spot on"); his Moby-Dick screenshot still shows the comic's cover.
+
+### WINE
+- The engine asks for eight and drops what breaks a guarantee: outside the price range, already shown this visit, a disliked producer, the bottle itself, or a description that only compares. It never asked again, so a set could ship with one.
+- **Not known: which rule dropped Caymus's picks.** Production's logs couldn't be read from here.
+- **Now** a set or More like this that comes up short is topped up once, told what was just offered and the price range (the first ask had to estimate it). Every guarantee holds; still short ships honest-short; a failed second ask ships the first. Only a short set waits for the second ask.
+- `[wine] picks` now logs `droppedComparing`, `topUp` and `shipped`, so the cause shows next time.
+
+### COVERS
+- Session 46 picked the right book; Open Library's own cover for it comes from a French comic edition. When the cover's edition isn't in English and Open Library offers an English one with a cover, that one shows. Otherwise nothing changes. Two more small Open Library reads, only for such books; still the title, author and ISBN only.
+- Not tried against the real Open Library.
+
+### TESTS
+New `validate-s47-wine-and-covers` 15/15; all 69 suites, tsc, lint and build pass. s42, s43 and s44 pinned the lookup's address.
+
+### FOUND, NOT FIXED
+- "books about the sea" typed with the bar on Movies searches Movies: the words name another category.
+- A shared movie card's second paragraph is written by the photo lane's details prompt ("Against Cast Away it has…"), the register Session 46 retired for books.
+
+### PROMOTION
+No env, SQL or migration changes.
+
+**§0 check: consistent.**
+
+## Session 48 — The TV lane, wine's short sets, category words, a code review — 2026-12-24 — branch auto/s48-tv-wine-review, with Session 47 (cloud session)
+
+**Brief (Brad, in chat):** Caymus came back with two, "Im wondering if its because i may have disliked several"; "yes and fix the books search and have tv drop the old style writing and check to make sure tv is working like movies and books I haven't tested that lane. This is the perfect day for a code review."
+
+### WINE
+- Measured on the live app with a new device and no dislikes: Caymus gave 3, 3 and 5; Silver Oak 3; Whispering Angel 5. So dislikes aren't the main cause.
+- **The store rule fought the price.** The picks were told to favor grocery and big-box labels while the range was about $59–$122; the cheap ones were then dropped. **Prompt change, one line, for Brad's OK:** above about $40 the price range comes first, with labels a wine shop, Total Wine or Costco sells at that price.
+- **Dislikes did overreach.** The same producer was judged on its first word alone, so a no on Robert Mondavi banned Robert Hall, and one Château every Château. A shared first word now needs the next one too. The prompt lists each disliked producer once (it listed bottles, and stopped at 60).
+- **Dislikes had two homes (review).** A no on a style-chip card and a no on a snapped or typed set were kept in different tables, and each path read one. Both now read both (`src/lib/wineDislikes.ts`), and the newest word counts: a producer liked or saved after the no is off the list.
+
+### TYPED TITLES (`resolveTypedTitleChecked`)
+Live on the TV bar, Watchmen, Snowpiercer, Mr. & Mrs. Smith and Star Trek opened the films, Law & Order opened SVU, and "Its Always Sunny…", "MASH", "Curb", "Only Murders", "Severance season 2" and "ted laso" opened nothing. On Movies, Star Wars, Spider-Man, The Lord of the Rings, Mission Impossible and names typed without their apostrophe opened nothing.
+- On the TV bar a known show of that name wins outright. Movies keeps S3.0's weighing.
+- The plain name beats its sequels and spin-offs unless it is obscure beside them; a series with no title of that plain name opens at its start. **This replaces S19b's "ambiguous → search"** (its table sent Spider-Man, Mission Impossible and Star Wars to a search).
+- Apostrophes, spaces, hyphens, II for 2, a missing "The" and a trailing "season 2" don't matter. "love", "holiday", "christmas" and a dozen subjects are moods, not titles.
+- Still no title: when the mood parse named one and every typed word is one of its words, give or take a slip, that title opens (`src/lib/titleWords.ts`; `/api/mood` answers `isTitle`). No extra model call.
+
+### CATEGORY WORDS
+"books about the sea" on any bar searches Books and moves the bar, typed or spoken; so do words that name movies, shows or wine (`src/lib/askedCategory.ts`). Only the thing asked for counts, and titles are checked first (Green Book, The Book of Eli).
+
+### CARDS
+- A movie or show card is its synopsis: no second paragraph is written on Share, and its card in the app has no "Show details". Cards already sent keep their text (§2.13). Products and books are unchanged.
+- **Share sat four pixels behind the frame** of every main card (live). It's clear of it now and easier to hit.
+
+### THE TV LANE OTHERWISE
+All 15 chips answered in under a second with facts and posters, and More like this gave five good lines in 3–4 s. Telenovelas (Rebelde led Comedy) are out of the TV pools. Trailers TMDb files with no language now count.
+
+### CODE REVIEW — FIXED
+- 25 known package holes are down to 4 (`next` 14.2.35 and safe updates); the four need Next 15.5.
+- Next's public image resizer, unused by the app and the subject of its worst holes, is off.
+- A search prompt over 100,000 characters is refused.
+- The watched and disliked lists the "never again" rule reads held 300 rows; now 1,000.
+
+### CODE REVIEW — CLEAN
+No secret was ever committed (whole history, public repo). Every write is keyed to its own device; saved cards are private until shared; shared cards run no inline script; the stats page answers 404 without its key; health items stay walled on every path read.
+
+### CODE REVIEW — FOUND, NOT FIXED
+See CURRENT_STATE: Next 15.5, prompts from the browser, dead code.
+
+### TESTS
+New `validate-s48-tv-wine-review` 63 checks and `pw-s48-tv` 24; every suite, tsc, lint and build pass. s16b, s19a, s19b, s21 and s22 pinned lines that changed on purpose. Not run here: real TMDb, wine or AI calls on this code.
+
+### PROMOTION
+No env, SQL or migration changes.
+
+**§0 check: consistent.** The typed name opens the thing typed; the bar follows the words.

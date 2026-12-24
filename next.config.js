@@ -19,17 +19,10 @@ const nextConfig = {
     ignoreDuringBuilds: true,
   },
 
-  images: {
-    remotePatterns: [
-      { protocol: "https", hostname: "image.tmdb.org" },
-      { protocol: "https", hostname: "m.media-amazon.com" },
-      { protocol: "https", hostname: "is1-ssl.mzstatic.com" },
-      { protocol: "https", hostname: "upload.wikimedia.org" },
-      { protocol: "https", hostname: "assets.nflxext.com" },
-      { protocol: "https", hostname: "occ-0-114-116.1.nflxso.net" },
-      { protocol: "https", hostname: "lh3.googleusercontent.com" },
-    ],
-  },
+  // S48 (the code review) — the app never uses next/image (posters come
+  // straight from TMDb and Open Library), but Next still ran its public
+  // image resizer, which has had serious security holes. Off.
+  images: { unoptimized: true },
 };
 
 module.exports = nextConfig;
