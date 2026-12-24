@@ -17,6 +17,7 @@ import {
 import { currentDiag, jsonText, llmCall, withLlmContext, type LlmPart } from "../../../src/lib/llm";
 import { runEnvCheck } from "../../../src/lib/envCheck";
 import { ANCHOR_DETAIL_PROMPT, ANCHOR_DETAIL_SCHEMA } from "../../../src/lib/anchorDetailPrompt";
+import { writeBookLong, writeBookShort } from "../../../src/lib/bookVoice";
 import {
   signAnchor,
   tokensEnabled,
@@ -474,6 +475,10 @@ async function handleAnchorDetail(anchorDetail: any): Promise<Response> {
     );
   }
 
+  // S46 — a book's details are written in the Books cards' own voice
+  // (src/lib/bookVoice.ts), not the photo lane's.
+  const isBook = goToCategoryFor(category) === "books";
+
   // S35 — an unparsed reply is asked again once, silently
   // (src/lib/parseRetry.ts); only a second miss is "Detail failed".
   const detailCall = () =>
@@ -488,13 +493,15 @@ async function handleAnchorDetail(anchorDetail: any): Promise<Response> {
         `Its displayed profile: ${shortDescription}`,
       schema: ANCHOR_DETAIL_SCHEMA,
     });
-  const detailRead = await parseWithRetry(
-    "detail",
-    {},
-    detailCall,
-    detailCall,
-    (t) => JSON.parse(jsonText(t))
-  );
+  const detailRead = isBook
+    ? { ok: true, value: { long: await writeBookLong(name.trim(), shortDescription.trim()) } }
+    : await parseWithRetry(
+        "detail",
+        {},
+        detailCall,
+        detailCall,
+        (t) => JSON.parse(jsonText(t))
+      );
   if (!detailRead.ok) {
     return Response.json({ error: "Detail failed" }, { status: 502 });
   }
@@ -1452,9 +1459,9 @@ async function classifyTypedWine(raw: unknown): Promise<string | null> {
 // the model made up is never an anchor). Null = not one book; the search
 // runs on the words as before.
 //
-// The card's text is the snap prompt's own detected_item — the read a
-// photo of the cover gets, voice unchanged — and the stream stops the
-// moment it closes. The five follow from the client through the re-roll.
+// S46 — the card's text is written in the voice every Books search card
+// has (src/lib/bookVoice.ts); S44 had used the photo read's older profile.
+// The five follow from the client through the re-roll.
 // ---------------------------------------------------------------------------
 const TYPED_BOOK_CLASSIFIER =
   "Decide whether the user's text names ONE specific book — its title, with or without the author, allowing for small misspellings (e.g. 'Moby Dick', 'the great gatsby', 'Project Hail Mary Andy Weir', 'Dune') — or describes something else: a genre, mood, topic, setting or reader ('cozy mystery', 'books about the sea', 'something like Gone Girl'), an author alone ('Stephen King') or a whole series ('Harry Potter', 'Jack Reacher'). When the text is both a common genre or mood phrase and some book's title, it is NOT a specific book.\n" +
@@ -1507,30 +1514,18 @@ async function handleTypedBook(typed: any): Promise<Response> {
   if (healthLabelFromName(book.name)) return none();
 
   // Both at once: is it a real book, and its card's text.
-  const controller = await startVisionStream(
-    `No photo this time: the user typed a book's title on the Books bar instead — "${book.name}"${
-      book.author ? ` by ${book.author}` : ""
-    }. Treat that named book as the item in the photo. It is a book: its category is books.`
-  );
-  const [found, early] = await Promise.all([
+  const [found, short] = await Promise.all([
     lookupBook({ title: book.name, author: book.author }).catch(() => null),
-    controller.detected.then((d) => {
-      controller.stop();
-      return d;
-    }),
+    writeBookShort(book.name, book.author),
   ]);
-  // A failed read throws here (a named service failure keeps its reason).
-  if (!early) await controller.done();
   // Open Library not answering isn't a "no"; its clear "no" is, unless the
   // title came from the person's own list.
   if (!known && found && !found.found && !found.outage) {
     console.info("[typed-anchor] no such book on Open Library — search as before");
     return none("not_found");
   }
-  const short = typeof early?.description === "string" ? early.description.trim() : "";
-  const cat = typeof early?.category === "string" ? early.category.trim().toLowerCase() : "";
-  if (!short || goToCategoryFor(cat) !== "books") {
-    console.error("[typed-anchor] FALLBACK book read unusable — search ran instead", { category: cat || null, short: !!short });
+  if (!short) {
+    console.error("[typed-anchor] FALLBACK no card text for this book — search ran instead");
     return none("unreadable");
   }
   const clientId = cleanClientId(typed.clientId);

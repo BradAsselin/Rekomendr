@@ -22,7 +22,7 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
 const LINE = "A one-legged captain bends a whole crew to one white whale. Slow and briny, with whole chapters given to rope and bone.";
 const FIVE = ["The Sea-Wolf", "In the Heart of the Sea", "Lord Jim", "The Terror", "Already Read"];
 
-async function open(browser, { width = 390, height = 844, many = 0 } = {}) {
+async function open(browser, { width = 390, height = 844, many = 0, path = "/" } = {}) {
   const ctx = await browser.newContext({
     viewport: { width, height }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: "block",
     extraHTTPHeaders: BYPASS ? { "x-vercel-protection-bypass": BYPASS, "x-vercel-set-bypass-cookie": "true" } : {},
@@ -59,10 +59,11 @@ async function open(browser, { width = 390, height = 844, many = 0 } = {}) {
       log.chain.push(body.chain);
       return json({ reks: FIVE.map((n) => ({ name: n, description: `${n}, on its own terms.`, category: "books", token: TOKEN })) });
     }
+    if (p === "/api/card/open") return json({ ok: true, anchor: { detected_item: { name: "Moby Dick", description: LINE, category: "books" }, detected_item_token: TOKEN, mode: "similar", results: { similar: [], uses: [], alternatives: [] } } });
     if (p === "/api/prefs") return json({ ok: true, likedTitles: [], dislikedTitles: [], watchedTitles: ["Already Read"], shortlist: [] });
     return json({ ok: false });
   });
-  await page.goto(BASE + "/", { waitUntil: "networkidle", timeout: 120000 });
+  await page.goto(BASE + path, { waitUntil: "networkidle", timeout: 120000 });
   return { ctx, page, log };
 }
 
@@ -131,6 +132,15 @@ const bar = async (page, category) => {
     await page.getByTestId("saved-item").filter({ hasText: "Piranesi" }).click();
     await page.getByText("The Sea-Wolf").first().waitFor({ timeout: 15000 });
     check("a book tapped in Favorites opens its own card", [log.typed.map((t) => [t.text, t.known]), (await page.locator("body").innerText()).includes(LINE), log.openai], [[["Piranesi", true]], true, 0]);
+    await ctx.close();
+  }
+  {
+    // S46 — "5 more like this" on a shared book card.
+    const { ctx, page, log } = await open(browser, { path: "/?card=00000000-0000-4000-8000-000000000046" });
+    await page.getByText("The Sea-Wolf").first().waitFor({ timeout: 15000 });
+    const text = await page.locator("body").innerText();
+    check("a shared book opens on its own card, with five standalone picks", [text.indexOf(LINE) >= 0 && text.indexOf(LINE) < text.indexOf("The Sea-Wolf"), log.chain.map((c) => c.standalone)], [true, [true]]);
+    check("…and Compare to names it, unchecked", /Compare to\s*Moby Dick/.test(text) && !text.includes("vs. Moby Dick"), true);
     await ctx.close();
   }
   await browser.close();

@@ -2,19 +2,18 @@
 
 One page. Read it at the top of every session, before the session log; update it at the end (charter §3.14). The session log is the history; this page is the present.
 
-**Updated:** 2026-12-24, Session 44.
+**Updated:** 2026-12-24, Session 46.
 
 ## Last session
-- **Session 44** — the lists' × back on screen; a book typed by name (or tapped in a list) lands as the anchor — 2026-12-24 — branch `auto/s44-lists-close-typed-books`.
+- **Session 46** — a book asked for by name has the Books cards' voice and its own cover; a shared card's button reads "5 more like this" — 2026-12-24 — same branch and PR as Session 45 (#143).
+- **Session 45** — an AI search shows each pick as it's written and stops at five; More like this and snaps are timed from the tap — 2026-12-24 — branch `auto/s45-ai-search-streams`.
+- **Session 44** — the lists' × back on screen; a book typed by name (or tapped in a list) lands as the anchor — 2026-12-24 — PR #141, merged as `85f9f03`.
 - **Session 43** — Book follow-ups: the empty Read list in Books, Share on book cards (their own line, the Open Library cover and author on the card page), snapped books on the typed-book card, "You liked this in …" on Movies/TV — 2026-11-22 — PR and SHA in the session log.
-- **Session 42** — Books get the Movies/TV card: Open Library covers, author line, ☆ · Save · ×, "Read it" / "Read", the Watched tile reads Read in Books — 2026-11-22 — PR #137, merged as `9016b34`.
 - **Session 41** — Get the app: shared card header, the home-screen sheet, Open Rekomendr lands in the app, the home ask, wine Compare to by color — 2026-11-22 — PR #136, merged as `3baa0bc`. Migration run by Brad 2026-11-22 (backup `backups/2026-11-22-1659-s41.sql`): eight count kinds live, every block as expected (S42b).
-- Before them: **Session 40** — Measure (Build 2) — 2026-11-10 — PR #132, `f5c0ee1`; migration run by Brad.
-- **Next free session number: 45.**
+- **Next free session number: 47.**
 
 ## Production
-- `origin/release/v2` contains all of `origin/main` as of 2026-11-01 (promotion PR #127, `f6a42f8`; main was at `0dea5fa`). Sessions 26–37 are live.
-- Waiting on main: Sessions 40–43 (S40's stats and watch ask, S41's Get the app, S42's Books card, S43's book follow-ups). Phone checks: S41 PR #136 "Brad's twenty minutes" (the iOS steps on a real iPhone first); S42 the doc's "Brad's check".
+- `origin/release/v2` is at `b8eb4e9` (PR #142, 2026-12-24): Sessions 1–44 are live. Sessions 45–46 are waiting (PR #143).
 
 ## Models (as `/api/health` reports, 2026-11-10)
 - Opus 5.5: shelf.
@@ -29,8 +28,8 @@ One page. Read it at the top of every session, before the session log; update it
 4. **Wine shelf:** snap a shelf → "This shelf · most popular" top card with its own line, five picks with taste bars and price bands, a This shelf list to compare against.
 5. **Compare to (§2.14):** one "Compare to [Reference] ☐/☑" row above the picks, "+" for up to three references; descriptions always stand alone and comparison lives only in the "vs." line (and wine's orange ring). Off by default, except wine with a typed or snapped bottle.
 6. **Recent:** every search with its five picks, on the device only; reopening makes no request; opened picks get a blue dot.
-7. **Share cards:** every card can be shared as a permanent link (`/a/<id>`, §2.13) with an image preview. The page has Open Rekomendr (opens the card in the app as a More like this set, "From [Name]") and Get the app (the home-screen steps).
-8. A model reply that fails to parse is retried once, silently, on every path.
+7. **Share cards:** every card can be shared as a permanent link (`/a/<id>`, §2.13) with an image preview. The page has "5 more like this" (S46; was Open Rekomendr; opens the card in the app as a More like this set, "From [Name]") and Get the app (the home-screen steps).
+8. A model reply that fails to parse is retried once, silently, on every path. An AI search's cards go up one at a time as they are written (S45).
 9. **Books** use the Movies/TV card in both lanes (typed and snapped): an Open Library cover, the author, ☆ · Save · ×, "Read it", Share. A shared book card keeps its own line; the card page shows the cover and author, looked up once and stored on the row.
 
 ## Standing rules in one place
@@ -42,9 +41,14 @@ One page. Read it at the top of every session, before the session log; update it
 - Test rows cleaned 2026-11-10 (Session 39): 3,484 rows deleted across 11 tables, backup `backups/2026-11-10-1221-s39.sql`; 0 test-pattern rows left.
 - Real-device counts before 2026-11-10 are overstated: early browser tests (S2 chain, 2026-10-11) used real-format ids and cannot be separated.
 
+## Open items (Sessions 45–46)
+- A snapped book cover still gets the photo read's short text; typed and tapped books have the Books voice (S46).
+- Needs one live check on the preview: "books about the sea" on the Books bar should show its first card well before the fifth. The real time to the first card isn't measured yet.
+- Movies/TV throw the AI's write-up away for TMDb's synopsis; asking only for titles there would be faster still. A prompt change: Brad's call, after a side-by-side.
+- "Time to results" for More like this and snaps read about 0 s before Session 45 and will look slower after it; that's the timing being fixed.
+
 ## Open items (Session 44)
 - Needs one live check on the preview (the build ran without keys): type Moby Dick, a misspelling, "books about the sea", and a series name on the Books bar; run `pw-s31`, `pw-s32`, `pw-s33` there (they read TMDb live).
-- A shared BOOK card opened in the app still asks for its five without the standalone flag and shows no Compare to row (§2.14); typed and tapped books are right.
 
 ## Open items (Sessions 41–42)
 - S41 migration done (S42b). The iOS 27 Safari steps are verified against Apple's guide, not on a real iPhone.

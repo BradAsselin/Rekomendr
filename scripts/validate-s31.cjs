@@ -203,7 +203,11 @@ const PLAIN = [
   const diff = (f) => execSync(`git diff ${BASE} -- ${f}`, { cwd: ROOT, encoding: "utf8" });
   const changed = (d) => d.split("\n").filter((l) => /^[-+](?![-+])/.test(l));
   const eng = changed(diff("src/engine/rekomendrEngine.ts"));
-  const removed = eng.filter((l) => l.startsWith("-")).map((l) => l.slice(1));
+  // S45 rewrote how the engine READS the reply; this pin is about the prompt,
+  // so only lines that were in buildAIPrompt count as removed.
+  const promptOf = (src) => src.replace(/\r\n/g, "\n").split("function buildAIPrompt(")[1].split("`.trim();\n}")[0].split("\n");
+  const basePrompt = new Set(promptOf(execSync(`git show ${BASE}:src/engine/rekomendrEngine.ts`, { cwd: ROOT, encoding: "utf8" })));
+  const removed = eng.filter((l) => l.startsWith("-")).map((l) => l.slice(1)).filter((l) => /[a-z]/i.test(l) && basePrompt.has(l));
   const added = eng.filter((l) => l.startsWith("+")).map((l) => l.slice(1));
   // S35 moved the engine's extractJsonArray, verbatim, to src/lib/jsonArray.ts.
   const movedS35 = fs.readFileSync(path.join(ROOT, "src/lib/jsonArray.ts"), "utf8").split(/\r?\n/).map((l) => l.trim().replace(/^export /, "")).filter(Boolean);

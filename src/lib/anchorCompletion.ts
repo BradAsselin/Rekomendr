@@ -17,6 +17,8 @@ if (typeof window !== "undefined") {
 }
 import { createHash } from "crypto";
 import { ANCHOR_DETAIL_PROMPT, ANCHOR_DETAIL_SCHEMA } from "./anchorDetailPrompt";
+import { writeBookLong } from "./bookVoice";
+import { goToCategoryFor } from "./goToCategory";
 import { jsonText, llmCall } from "./llm";
 import { isProductionRuntime } from "./envCheck";
 import {
@@ -64,23 +66,28 @@ export async function completeLongIfMissing(
 
   let long: string | null = null;
   try {
-    // Same step, model and settings as the user's own "Show details" tap
-    // (handleAnchorDetail in /api/reksnap) — the same prompt, byte for
-    // byte, so a completed snapshot reads like the one they'd have seen.
-    const completion = await llmCall({
-      step: "detail",
-      temperature: 0.7,
-      maxTokens: 300,
-      system: ANCHOR_DETAIL_PROMPT,
-      user:
-        `Item: ${row.item_name}\n` +
-        (row.item_category ? `Category: ${row.item_category}\n` : "") +
-        `Its displayed profile: ${row.short_description}`,
-      schema: ANCHOR_DETAIL_SCHEMA,
-    });
-    const parsed = JSON.parse(jsonText(completion.text));
-    if (typeof parsed?.long === "string" && parsed.long.trim()) {
-      long = parsed.long.trim().slice(0, LIMITS.long);
+    // S46 — a book's long, as "Show details" now writes it.
+    if (goToCategoryFor(row.item_category) === "books") {
+      long = (await writeBookLong(row.item_name, row.short_description))?.slice(0, LIMITS.long) ?? null;
+    } else {
+      // Same step, model and settings as the user's own "Show details" tap
+      // (handleAnchorDetail in /api/reksnap) — the same prompt, byte for
+      // byte, so a completed snapshot reads like the one they'd have seen.
+      const completion = await llmCall({
+        step: "detail",
+        temperature: 0.7,
+        maxTokens: 300,
+        system: ANCHOR_DETAIL_PROMPT,
+        user:
+          `Item: ${row.item_name}\n` +
+          (row.item_category ? `Category: ${row.item_category}\n` : "") +
+          `Its displayed profile: ${row.short_description}`,
+        schema: ANCHOR_DETAIL_SCHEMA,
+      });
+      const parsed = JSON.parse(jsonText(completion.text));
+      if (typeof parsed?.long === "string" && parsed.long.trim()) {
+        long = parsed.long.trim().slice(0, LIMITS.long);
+      }
     }
   } catch (err) {
     console.warn("[snapshot-completion] generation failed — row stays short-only", {

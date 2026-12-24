@@ -220,7 +220,7 @@ const noGoTos = { movies: [], tv: [], wine: null };
   // S24a — a named title is the first steering ref (never stored), kept for replacements.
   check("a named title rides as a transient ref, kept for replacements", /const refs = steeringRefs\(named, runCat\);/.test(page) && /refs: s\.refs,/.test(page), true);
   check("any other search ends the voice set", /if \(!voice\) clearVoiceSet\(\);/.test(page), true);
-  check("both result paths mark the voice set", (page.match(/if \(voice\) setVoiceSet\(voice\.moodId/g) || []).length, 2);
+  check("both result paths mark the voice set", [/if \(voice\) setVoiceSet\(voice\.moodId/, /if \(voice && !grew\) setVoiceSet\(voice\.moodId/ /* S45: a set that grew marked itself, card by card */].filter((r) => r.test(page)).length, 2);
   const r4 = read("src/components/ResultsV4.tsx");
   // S24a — through noteAct (which also notes Recent).
   check("cards report tap / play / share / save / star", ["\"tap\"", "\"play\"", "\"share\"", "\"save\"", "\"star\""].every((k) => r4.includes(`noteAct(${k}`)) && r4.includes("noteVoiceAction(kind, rek.title);"), true);
