@@ -25,6 +25,7 @@ import { getAnonymousClientId } from "../lib/clientId";
 import { shortSynopsis } from "../lib/synopsis";
 import { dropComparingSentences } from "../lib/standaloneLine";
 import { extractJsonArray } from "../lib/jsonArray";
+import { isItemStream, readItemStream } from "../lib/itemStream";
 // S1.5 — the real-title guard. Movies/TV only; the lookup itself lives
 // server-side (TMDB_API_KEY never reaches the browser, and this engine
 // runs in the browser).
@@ -993,6 +994,25 @@ export type GenerationOutcome = {
   droppedUnverifiable?: number;
 };
 
+// S31 — a Movies/TV/Books card seeded on a title stands alone: a sentence
+// that still compares leaves its text; a card left with nothing is null.
+// Wine keeps its seeded verdict grammar.
+function standaloneCard(
+  r: Rek,
+  seedTitle: string,
+  category: Category,
+  trimmed?: { title: string; dropped: string[] }[]
+): Rek | null {
+  if (category !== "Movies" && category !== "TV Shows" && category !== "Books") return r;
+  const s = dropComparingSentences(r.short || "", seedTitle);
+  const l = dropComparingSentences(r.long || "", seedTitle);
+  if (!s.dropped.length && !l.dropped.length) return r;
+  const dropped = [...s.dropped, ...l.dropped];
+  if (trimmed) trimmed.push({ title: r.title, dropped });
+  else console.warn("[mlt] standalone: comparing sentences removed", { seed: seedTitle, trimmed: [{ title: r.title, dropped }] });
+  return s.text ? { ...r, short: s.text, long: l.text } : null;
+}
+
 async function generateAIReks(args: {
   category: Category;
   count: number;
@@ -1007,6 +1027,10 @@ async function generateAIReks(args: {
   outcome?: GenerationOutcome;
   freshness?: boolean;
   shortlistTitles?: string[];
+  // S45 — take the picks one at a time, in the model's order, each already
+  // through every filter below and the title check. Returning false ends
+  // the generation (the set is full, or the page has moved on).
+  onRek?: (rek: Rek) => boolean;
 }): Promise<Rek[] | null> {
   const seen = new Set<string>(
     Array.from(args.seenTitles ?? []).map((t) => t.toLowerCase())
@@ -1061,6 +1085,67 @@ async function generateAIReks(args: {
   // what filtered it — silent failures get named.
   let produced = 0;
   const drops = { sanitize: 0, dupe: 0, seen: 0, marked: 0, fake: 0, unverifiable: 0 };
+  let stopped = false; // S45 — onRek said enough
+  const stop = new AbortController(); // …and ends the read right then
+
+  // Every cheap local filter for one produced item, in one place.
+  const admit = (item: GeneratedRekWire): Rek | null => {
+    const safe = sanitizeGeneratedRek(item, args.category);
+    if (!safe) {
+      drops.sanitize++;
+      return null;
+    }
+    const titleKey = safe.title.toLowerCase();
+    if (dedupe.has(titleKey)) {
+      drops.dupe++;
+      return null;
+    }
+    if (seen.has(titleKey)) {
+      drops.seen++;
+      return null;
+    }
+    if (marked.has(titleKey)) {
+      drops.marked++;
+      return null;
+    }
+    // Claimed here, before verification, so the second pass cannot
+    // re-offer a title this pass already rejected as fiction.
+    dedupe.add(titleKey);
+    return safe;
+  };
+
+  const verify = async (candidates: Rek[]): Promise<Rek[]> => {
+    const { survivors, fake, unverifiable } = await dropUnresolvedMediaTitles(candidates, {
+      category: args.category,
+      anchor: args.seedTitle || args.context || "(fresh search)",
+      path: args.backfill
+        ? "search-backfill"
+        : args.freshness
+        ? "search-freshness"
+        : args.seedTitle
+        ? "mlt"
+        : "search",
+    });
+    drops.fake += fake;
+    drops.unverifiable += unverifiable;
+    return survivors;
+  };
+
+  // S45 — one survivor joins the set and, when the caller takes them one
+  // at a time, goes straight to it (S31's standalone backstop first, since
+  // a card on screen can't be taken back).
+  const accept = (rek: Rek) => {
+    if (stopped || out.length >= args.count) return;
+    if (!args.onRek) {
+      out.push(rek);
+      return;
+    }
+    const card = args.seedTitle ? standaloneCard(rek, args.seedTitle, args.category) : rek;
+    if (!card) return;
+    out.push(card);
+    if (!args.onRek(normalize([card])[0])) stopped = true;
+    if (stopped || out.length >= args.count) stop.abort();
+  };
 
   // One generation round-trip: build the prompt, fetch, fold survivors into
   // `out`. Two passes share `out`/`dedupe`/`seen`, so a top-up can never
@@ -1113,6 +1198,7 @@ async function generateAIReks(args: {
           ...(args.backfill ? { temperature: 0.5, jsonResponse: true } : {}),
           // S3.6: the route caps per client and refuses a call without one.
           clientId: getAnonymousClientId(),
+          ...(args.onRek ? { stream: "ndjson" } : {}),
         }),
         ...(controller ? { signal: controller.signal } : {}),
       });
@@ -1127,6 +1213,32 @@ async function generateAIReks(args: {
       const failure = await readServiceFailure(res);
       if (failure) throw failure;
       return false;
+    }
+
+    // S45 — picks as they are written. They are title-checked in the order
+    // they arrive, whatever has queued up going out as one check, so a
+    // slow check never holds up the reading.
+    if (args.onRek && isItemStream(res)) {
+      const queue: Rek[] = [];
+      let checking: Promise<void> = Promise.resolve();
+      const check = async () => {
+        const batch = queue.splice(0);
+        if (!batch.length || stopped) return;
+        (await verify(batch)).forEach(accept);
+      };
+      const whole = await readItemStream(
+        res,
+        (item) => {
+          produced++;
+          const candidate = admit(item);
+          if (!candidate) return;
+          queue.push(candidate);
+          checking = checking.then(check);
+        },
+        stop.signal
+      );
+      await checking;
+      return whole;
     }
 
     const raw = await res.text();
@@ -1148,52 +1260,8 @@ async function generateAIReks(args: {
     // ones costs nothing, while verifying only the first 5 and dropping
     // two would ship a short set with three good candidates still sitting
     // unused in the batch.
-    const passCandidates: Rek[] = [];
-    for (const item of arr) {
-      const safe = sanitizeGeneratedRek(item, args.category);
-      if (!safe) {
-        drops.sanitize++;
-        continue;
-      }
-
-      const titleKey = safe.title.toLowerCase();
-      if (dedupe.has(titleKey)) {
-        drops.dupe++;
-        continue;
-      }
-      if (seen.has(titleKey)) {
-        drops.seen++;
-        continue;
-      }
-      if (marked.has(titleKey)) {
-        drops.marked++;
-        continue;
-      }
-
-      // Claimed here, before verification, so the second pass cannot
-      // re-offer a title this pass already rejected as fiction.
-      dedupe.add(titleKey);
-      passCandidates.push(safe);
-    }
-
-    const { survivors, fake, unverifiable } = await dropUnresolvedMediaTitles(passCandidates, {
-      category: args.category,
-      anchor: args.seedTitle || args.context || "(fresh search)",
-      path: args.backfill
-        ? "search-backfill"
-        : args.freshness
-        ? "search-freshness"
-        : args.seedTitle
-        ? "mlt"
-        : "search",
-    });
-    drops.fake += fake;
-    drops.unverifiable += unverifiable;
-
-    for (const rek of survivors) {
-      if (out.length >= args.count) break;
-      out.push(rek);
-    }
+    const passCandidates = arr.flatMap((item) => admit(item) ?? []);
+    (await verify(passCandidates)).forEach(accept);
     return true;
   };
 
@@ -1210,7 +1278,7 @@ async function generateAIReks(args: {
     // only ever needs ONE survivor, so "short of five" is its normal,
     // correct outcome — a top-up there would be a second round-trip for a
     // shortfall that does not exist.
-    if (!args.backfill && !args.freshness && out.length < 5) {
+    if (!args.backfill && !args.freshness && !stopped && out.length < 5) {
       await runPass(sizedAsk(5 - out.length), [
         ...(args.currentTitles ?? []),
         ...out.map((r) => r.title),
@@ -1221,7 +1289,7 @@ async function generateAIReks(args: {
     // Freshness needs one survivor, not five; below that it is genuinely
     // empty and the caller ships the plain five (and logs it there).
     const floor = args.freshness ? 1 : Math.min(args.count, 5);
-    if (out.length < floor) {
+    if (!stopped && out.length < floor) {
       console.warn("[short-sets] AI generation shipped short", {
         path: args.backfill
           ? "backfill"
@@ -1249,13 +1317,7 @@ async function generateAIReks(args: {
     if (args.seedTitle && (args.category === "Movies" || args.category === "TV Shows" || args.category === "Books")) {
       const seedTitle = args.seedTitle;
       const trimmed: { title: string; dropped: string[] }[] = [];
-      const kept = out.flatMap((r) => {
-        const s = dropComparingSentences(r.short || "", seedTitle);
-        const l = dropComparingSentences(r.long || "", seedTitle);
-        if (!s.dropped.length && !l.dropped.length) return [r];
-        trimmed.push({ title: r.title, dropped: [...s.dropped, ...l.dropped] });
-        return s.text ? [{ ...r, short: s.text, long: l.text }] : [];
-      });
+      const kept = out.flatMap((r) => standaloneCard(r, seedTitle, args.category, trimmed) ?? []);
       if (trimmed.length) console.warn("[mlt] standalone: comparing sentences removed", { seed: seedTitle, trimmed });
       out.splice(0, out.length, ...kept);
     }
@@ -1264,6 +1326,15 @@ async function generateAIReks(args: {
   } catch (err) {
     // A named service failure is rethrown so the surface can show the
     // honest copy — the ONLY error class that escapes this function.
+    // S45 — not once picks are on screen: those stay, honest-short.
+    if (args.onRek && out.length > 0) {
+      console.warn("[short-sets] AI generation broke off after picks were shown", {
+        category: args.category,
+        shown: out.length,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return normalize(out.slice(0, args.count));
+    }
     if (isAIServiceError(err)) {
       console.warn("[short-sets] AI service failure", {
         path: args.backfill
@@ -1328,6 +1399,13 @@ export function resurfacedMarker(
     : `You liked this in ${month} ${d.getFullYear()}.`;
 }
 
+// A recall pick with its quiet "You liked this in July." when it is one.
+function recallCard(pick: Rek, shortlist: ShortlistSeed[]): Rek {
+  const hit = shortlist.find((s) => seenKey(s.title) === seenKey(pick.title));
+  const note = hit ? resurfacedMarker(hit.likedAt) : null;
+  return note ? { ...pick, resurfacedNote: note } : pick;
+}
+
 // Place the recall card into the five. Never grows the set past five and
 // never drops a card without putting one in its place: the slot REPLACES
 // the occupant at FRESHNESS_SLOT_POSITION, it does not add a sixth.
@@ -1358,25 +1436,100 @@ function applyFreshnessSlot(
     return five;
   }
 
-  const shortlistHit = shortlist.find(
-    (s) => seenKey(s.title) === seenKey(pick.title)
-  );
-  const note = shortlistHit ? resurfacedMarker(shortlistHit.likedAt) : null;
+  const card = recallCard(pick, shortlist);
 
   // Position is 1-based in the charter; clamp so a short set still gets
   // the card rather than dropping it on the floor.
   const index = Math.min(FRESHNESS_SLOT_POSITION - 1, five.length - 1);
   const next = [...five];
-  next[index] = note ? { ...pick, resurfacedNote: note } : pick;
+  next[index] = card;
 
   console.info("[freshness-slot] placed", {
     category,
     position: index + 1,
-    resurfacedLike: Boolean(shortlistHit),
-    marker: Boolean(note),
+    marker: Boolean(card.resurfacedNote),
   });
 
   return next;
+}
+
+// S45 — THE FIVE, GROWING. The two generations feed this as their picks
+// land; cards join the end of the set and never move, so nothing jumps
+// under a thumb. Position 3 waits for the recall slot (it runs beside the
+// main set and usually lands first); if that comes up empty, the main
+// set's next pick takes the place. A title already up, or shown by a
+// one-card swap meanwhile, is passed over.
+function growingFive(args: {
+  sessionSeen: Set<string>;
+  shortlist: ShortlistSeed[];
+  category: Category;
+  onCards: (reks: Rek[]) => boolean;
+}) {
+  const { sessionSeen, shortlist, category, onCards } = args;
+  const shown: Rek[] = [];
+  const mains: Rek[] = [];
+  const recalls: Rek[] = [];
+  let recallOpen = true; // slot 3 is still waiting for its answer
+  let alive = true;
+  const free = (r: Rek) => !sessionSeen.has(seenKey(r.title));
+  const next = (list: Rek[]): Rek | null => {
+    while (list.length) {
+      const r = list.shift() as Rek;
+      if (free(r)) return r;
+    }
+    return null;
+  };
+  const place = () => {
+    while (alive && shown.length < 5) {
+      let card: Rek | null = null;
+      if (recallOpen && shown.length === FRESHNESS_SLOT_POSITION - 1) {
+        const pick = next(recalls);
+        if (!pick) return; // hold the place
+        recallOpen = false;
+        card = recallCard(pick, shortlist);
+        console.info("[freshness-slot] placed", {
+          category,
+          position: FRESHNESS_SLOT_POSITION,
+          marker: Boolean(card.resurfacedNote),
+        });
+      } else {
+        card = next(mains);
+      }
+      if (!card) return;
+      if (!onCards([...shown, card])) {
+        alive = false;
+        return;
+      }
+      sessionSeen.add(seenKey(card.title));
+      shown.push(card);
+    }
+  };
+  return {
+    // Each returns whether its generation should go on.
+    main: (r: Rek): boolean => {
+      mains.push(r);
+      place();
+      return alive && shown.length + mains.length < 5;
+    },
+    recall: (r: Rek): boolean => {
+      recalls.push(r);
+      place();
+      return alive && recallOpen;
+    },
+    done: () => !alive || !recallOpen || shown.length >= 5,
+    // Both generations are over: no recall card came, so the main set
+    // closes the gap.
+    finish: (): Rek[] => {
+      if (recallOpen && alive && shown.length >= FRESHNESS_SLOT_POSITION - 1) {
+        console.info("[freshness-slot] no recall card this search", { category });
+        recallOpen = false;
+      }
+      // A main set of one or none: the recall card follows it.
+      if (alive && recallOpen && shown.length > 0) mains.push(...recalls.splice(0, 1).map((r) => recallCard(r, shortlist)));
+      place();
+      return shown;
+    },
+  };
 }
 
 /* ------------------------------------------------------------------
@@ -1405,6 +1558,7 @@ export async function getTop5FromEngine({
   dislikedTitles = [],
   watchedTitles = [],
   shortlist = [],
+  onCards,
 }: {
   rawQuery: string;
   starterDeckId?: string;
@@ -1414,6 +1568,11 @@ export async function getTop5FromEngine({
   // Liked-but-not-watched, newest first — the freshness slot's preferred
   // candidates, and the source of the resurfacing marker's date.
   shortlist?: ShortlistSeed[];
+  // S45 — called each time a card joins the set, with the set so far (cards
+  // only ever join at the end, up to five). False = the page has moved on:
+  // that card isn't shown and the generation stops. The promise still
+  // resolves with the finished set, the same cards in the same order.
+  onCards?: (reks: Rek[]) => boolean;
 }): Promise<SearchResult> {
   const { category, clarifier, text, vibe, context, mode } =
     parseRawQuery(rawQuery);
@@ -1424,6 +1583,7 @@ export async function getTop5FromEngine({
   /* ------------------ FULL AI DISCOVERY MODE ------------------ */
   if (mode === "ai") {
     const outcome: GenerationOutcome = { produced: 0, droppedAsFake: 0 };
+    const five = onCards ? growingFive({ sessionSeen, shortlist, category, onCards }) : null;
 
     // The freshness slot rides ALONGSIDE the main generation, not after
     // it: two independent round-trips started together cost the slower
@@ -1445,6 +1605,7 @@ export async function getTop5FromEngine({
       seenTitles: sessionSeen,
       freshness: true,
       shortlistTitles: shortlist.map((s) => s.title),
+      ...(five ? { onRek: five.recall } : {}),
     }).catch((err) => {
       console.warn("[freshness-slot] generation failed — shipping the plain five", {
         category,
@@ -1462,7 +1623,15 @@ export async function getTop5FromEngine({
       watchedTitles,
       seenTitles: sessionSeen,
       outcome,
+      ...(five ? { onRek: five.main } : {}),
     });
+
+    // S45 — the five as they went up. An empty one falls through to the
+    // honest empties below.
+    if (five && aiGenerated && aiGenerated.length > 0) {
+      if (!five.done()) await freshnessPromise;
+      return { reks: five.finish() };
+    }
 
     if (aiGenerated && aiGenerated.length > 0) {
       const ranked = rankMovieCandidates(aiGenerated as any, {
@@ -1744,6 +1913,8 @@ export async function getMoreLikeThisSet(args: {
   dislikedTitles?: string[];
   // S1 — finished titles; see getBackfillRek.
   watchedTitles?: string[];
+  // S45 — each pick as it lands; false (five are up) stops the generation.
+  onCard?: (rek: Rek) => boolean;
   [key: string]: any;
 }): Promise<Rek[]> {
   const seed = args.seed;
@@ -1788,6 +1959,14 @@ export async function getMoreLikeThisSet(args: {
     dislikedTitles: args.dislikedTitles,
     watchedTitles: args.watchedTitles,
     seenTitles: sessionSeen,
+    ...(args.onCard
+      ? {
+          onRek: (r: Rek) => {
+            sessionSeen.add(seenKey(r.title));
+            return args.onCard!(r);
+          },
+        }
+      : {}),
   });
 
   if (aiGenerated && aiGenerated.length > 0) {

@@ -256,8 +256,14 @@ const readNdjson = async (res) => {
     }
   })();
   const range = mergedB ? "a7665a2 6beb7a6" /* S16b's own range (#60; main moved on) */ : execSync("git merge-base main HEAD", { cwd: root, encoding: "utf8" }).trim();
-  const promptDiff = execSync(`git diff ${range} -- src/lib/mediaReks.ts src/lib/voiceMood.ts src/engine/rekomendrEngine.ts src/lib/screenSnap.ts`, { cwd: root, encoding: "utf8" });
-  check("prompts untouched (mediaReks, voiceMood, engine, screen read)", promptDiff, "");
+  const promptDiff = execSync(`git diff ${range} -- src/lib/mediaReks.ts src/lib/voiceMood.ts src/lib/screenSnap.ts`, { cwd: root, encoding: "utf8" });
+  // S45 — the engine's code moves on; its prompt is what this pins.
+  const [from, to] = range.split(" ");
+  const promptOf = (ref) => {
+    const s = ref ? execSync(`git show ${ref}:src/engine/rekomendrEngine.ts`, { cwd: root, encoding: "utf8" }) : require("fs").readFileSync(require("path").join(root, "src/engine/rekomendrEngine.ts"), "utf8");
+    return s.replace(/\r\n/g, "\n").split("function buildAIPrompt(")[1].split("\n}\n")[0];
+  };
+  check("prompts untouched (mediaReks, voiceMood, engine, screen read)", [promptDiff, promptOf(from) === promptOf(to)], ["", true]);
   const diff = execSync(`git diff ${range} -- src app`, { cwd: root, encoding: "utf8" })
     .split("\n")
     .filter((l) => l.startsWith("+") && !l.startsWith("+++") && !/^\+\s*(\/\/|\/\*|\*)/.test(l))

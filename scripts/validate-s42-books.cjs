@@ -144,7 +144,11 @@ const bar = require(path.join(OUT, "src/lib/barCategory.js"));
   check("the D2 card has no thumbs and no tag line", [/Thumbs|ThumbsUp|SignalButtons/.test(d2), d2.includes("{genreLine}")], [false, false]);
   const pt = src("src/components/PosterThumb.tsx");
   check("covers load with no referrer; posters unchanged", [pt.includes('referrerPolicy={url ? "no-referrer" : undefined}'), pt.includes("`https://image.tmdb.org/t/p/w185${path}`")], [true, true]);
-  check("no prompt edits (engine prompt text untouched)", execFileSync("git", ["diff", "origin/main", "--", "src/engine/rekomendrEngine.ts"], { cwd: ROOT }).toString().split("\n").filter((l) => /^[+-][^+-]/.test(l)).every((l) => /coverUrl|S42|poster placeholder shows|Unset until the lookup/.test(l)), true);
+  check("no prompt edits (engine prompt text untouched)", (() => {
+    // S45 — the prompt function itself, whatever else moves in the engine.
+    const promptOf = (s) => s.replace(/\r\n/g, "\n").split("function buildAIPrompt(")[1].split("\n}\n")[0];
+    return promptOf(execFileSync("git", ["show", "origin/main:src/engine/rekomendrEngine.ts"], { cwd: ROOT, maxBuffer: 1 << 26 }).toString()) === promptOf(src("src/engine/rekomendrEngine.ts"));
+  })(), true);
 
   out(`\n${pass} passed, ${fail} failed.`);
   fs.rmSync(OUT, { recursive: true, force: true });

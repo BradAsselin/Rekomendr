@@ -200,7 +200,8 @@ type Props = {
   mltWine?: boolean;
   // S36 — a card's More like this landed its five (Recent keeps the set),
   // and the cards learned their facts and posters (Recent keeps those too).
-  onChainSet?: (chainedName: string, set: SnapResult, seed: MltSeed | null) => void;
+  // S45 — `startedAt`: when it was tapped, so its wait is timed like any search's.
+  onChainSet?: (chainedName: string, set: SnapResult, seed: MltSeed | null, startedAt: string) => void;
   onFacts?: (facts: Record<string, { facts: string[]; posterPath: string | null }>) => void;
   // S41 — one quiet line under the picks (the page decides when).
   after?: React.ReactNode;
@@ -1437,6 +1438,7 @@ const RekSnapResults: React.FC<Props> = ({
   ) => {
     const forResult = resultRef.current;
     if (!forResult) return;
+    const startedAt = new Date().toISOString();
     try {
       const res = await fetch("/api/reksnap", {
         method: "POST",
@@ -1516,7 +1518,8 @@ const RekSnapResults: React.FC<Props> = ({
         onChainSetRef.current?.(
           chainedName,
           { ...base, mode, results: { ...(listsRef.current ?? forResult.results), [mode]: cleaned } },
-          seedAfter ?? null
+          seedAfter ?? null,
+          startedAt
         );
       }
     } catch (err) {

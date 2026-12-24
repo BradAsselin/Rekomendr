@@ -96,6 +96,9 @@ interface ResultsProps {
   // S16 — early paint: the five are on screen and their "vs." lines are
   // still being written (they land on the same cards, merged in place).
   linesPending?: boolean;
+  // S45 — an AI search's cards still on their way: the set on screen grows
+  // to five as they land, one pulse holding each open place.
+  coming?: number;
   // S17 — the results header: the active chips ("Comedy · Feel-good") or
   // the typed/spoken words. Data, never copy.
   header?: string | null;
@@ -106,7 +109,8 @@ interface ResultsProps {
   mltSeed?: MltSeed | null;
   // S36 — a card's More like this landed its five (Recent keeps the set),
   // and cards learned their facts and posters (Recent keeps those too).
-  onMoreLikeThisSet?: (seedTitle: string, reks: Rek[], seed: MltSeed | null) => void;
+  // S45 — `startedAt`: when it was tapped, so its wait is timed like any search's.
+  onMoreLikeThisSet?: (seedTitle: string, reks: Rek[], seed: MltSeed | null, startedAt: string) => void;
   onFacts?: (facts: Record<string, { facts: string[]; posterPath: string | null }>) => void;
 }
 
@@ -126,6 +130,7 @@ const ResultsV4: React.FC<ResultsProps> = ({
   steerRow,
   backfillOverride,
   linesPending,
+  coming = 0,
   header,
   headerRight,
   mltSeed = null,
@@ -164,6 +169,8 @@ const ResultsV4: React.FC<ResultsProps> = ({
   // - pendingBackfills: one-card swaps in flight (dismiss or mark), one
   //   inline skeleton each; in-flight backfills count as unmarked supply
   const [mltLoading, setMltLoading] = useState(false);
+  // S45 — its cards still on their way once the first one is up.
+  const [mltComing, setMltComing] = useState(0);
   const [pendingBackfills, setPendingBackfills] = useState(0);
 
   // Safety valve: pool exhaustion notice
@@ -386,8 +393,27 @@ const ResultsV4: React.FC<ResultsProps> = ({
   // The ids of the last set the page sent. The same ids again = the same
   // set with its lines filled in (S16): merge, don't reset.
   const lastIncomingIdsRef = useRef<string>("");
+  const lastIncomingRef = useRef<Rek[]>([]);
+  // S45 — the frontier the page's set belongs to: once a More like this
+  // here has replaced it, its late cards have nowhere to go.
+  const [incomingEpoch, setIncomingEpoch] = useState(0);
+  const incomingEpochRef = useRef(0);
   useEffect(() => {
     const ids = (incomingReks ?? []).map((r) => `${r.id}:${r.title}`).join("|");
+    // S45 — the same set, longer: the new cards join the end. Nothing on
+    // screen resets or moves; marks, the toast and the trail all stand.
+    if (lastIncomingIdsRef.current && ids.startsWith(`${lastIncomingIdsRef.current}|`)) {
+      const before = new Set(lastIncomingRef.current.map((r) => r.id));
+      lastIncomingIdsRef.current = ids;
+      lastIncomingRef.current = incomingReks;
+      if (incomingEpochRef.current !== frontierEpochRef.current) return;
+      const have = new Set([...reksRef.current, ...trailRef.current].map((r) => r.title.trim().toLowerCase()));
+      const fresh = incomingReks.filter((r) => !before.has(r.id) && !have.has(r.title.trim().toLowerCase()));
+      if (!fresh.length) return;
+      setReks((prev) => [...prev, ...fresh.filter((f) => !prev.some((r) => r.id === f.id))]);
+      setTimeout(() => setVisibleIds((p) => [...p, ...fresh.map((r) => r.id)]), 0);
+      return;
+    }
     if (ids && ids === lastIncomingIdsRef.current) {
       const by = new Map(incomingReks.map((r) => [r.id, r]));
       const merge = (list: Rek[]) => {
@@ -405,6 +431,7 @@ const ResultsV4: React.FC<ResultsProps> = ({
       return;
     }
     lastIncomingIdsRef.current = ids;
+    lastIncomingRef.current = incomingReks ?? [];
     dropToast(); // S17 — a new set drops the toast; the act stands
     factsAskedRef.current.clear();
     // A new search replaces the whole result view — the old trail leaves
@@ -413,6 +440,10 @@ const ResultsV4: React.FC<ResultsProps> = ({
     // likedTitles — steer in the prompt, excluded from candidates by the
     // engine's avoid list and response drop-set.
     frontierEpochRef.current++; // in-flight backfills belong to the old view
+    incomingEpochRef.current = frontierEpochRef.current;
+    setIncomingEpoch(frontierEpochRef.current);
+    setMltLoading(false); // S45 — so does a More like this still landing
+    setMltComing(0);
     setCardSeed(null); // S31 — a new set drops the card's More like this choice
     setTrail([]);
     setMigrating(null);
@@ -542,6 +573,7 @@ const ResultsV4: React.FC<ResultsProps> = ({
    * MORE LIKE THIS — CATEGORY EXPLICIT
    * ----------------------------- */
   const handleMoreLikeThis = async (rek: Rek) => {
+    const startedAt = new Date().toISOString();
     recordLike({ category, title: rek.title, year: rek.year, action: 'more_like_this' });
     const seed: MltSeed | null =
       category === "Movies" || category === "TV Shows" || category === "Books"
@@ -585,6 +617,7 @@ const ResultsV4: React.FC<ResultsProps> = ({
     setExiting(null);
     setMigrating(null);
     setMltLoading(true);
+    setMltComing(0);
     frontierEpochRef.current++; // the wipe kills the old generation —
     // any in-flight backfill response landing after this must decline
     const epochAtStart = frontierEpochRef.current;
@@ -595,6 +628,21 @@ const ResultsV4: React.FC<ResultsProps> = ({
     setReks([]);
     setVisibleIds([]);
     clearExhausted();
+
+    // S45 — each pick joins as it lands. The guard against repeating a
+    // surviving keeper (keepers sit in the trail) runs on every one.
+    const fresh: Rek[] = [];
+    const land = (r: Rek): boolean => {
+      if (epochAtStart !== frontierEpochRef.current) return false;
+      const t = r.title.trim().toLowerCase();
+      if ([...reksRef.current, ...trailRef.current, ...fresh].some((k) => k.title.trim().toLowerCase() === t)) return true;
+      fresh.push(r);
+      setMltLoading(false);
+      setMltComing(5 - fresh.length);
+      setReks((prev) => [...prev, r]);
+      setTimeout(() => setVisibleIds((p) => [...p, r.id]), 0);
+      return fresh.length < 5;
+    };
 
     try {
       const nextFive = await getMoreLikeThisSet({
@@ -607,6 +655,7 @@ const ResultsV4: React.FC<ResultsProps> = ({
         // makes the marked tier deterministic too.
         likedTitles: [...allLikedTitlesRef.current, rek.title],
         dislikedTitles: allDislikedTitlesRef.current,
+        onCard: land,
       });
 
       // Epoch guard BEFORE any response handling — the race this
@@ -615,7 +664,10 @@ const ResultsV4: React.FC<ResultsProps> = ({
       // this generation is in flight; a stale response must not append
       // dead cards onto the new frontier or raise a stale failure
       // notice. Same guard class as backfill's (R2/R5).
-      if (epochAtStart !== frontierEpochRef.current) return;
+      if (epochAtStart !== frontierEpochRef.current) {
+        if (fresh.length) noteSetShown(category, fresh.map((r) => r.title)); // seen, so never offered again
+        return;
+      }
 
       if (!nextFive || nextFive.length === 0) {
         // MLT is always AI now, so an empty set is an AI failure — never
@@ -626,25 +678,9 @@ const ResultsV4: React.FC<ResultsProps> = ({
         return;
       }
 
-      // Guard against the generator repeating a surviving keeper — keepers
-      // sit in the trail now, so check both lists.
-      const have = new Set(
-        [...reksRef.current, ...trailRef.current].map((r) =>
-          r.title.trim().toLowerCase()
-        )
-      );
-      const fresh = nextFive.filter(
-        (r) => !have.has(r.title.trim().toLowerCase())
-      );
-
-      // Keepers are already visible — only the fresh cards stagger in.
       noteSetShown(category, fresh.map((r) => r.title));
-      setReks((prev) => [...prev, ...fresh]);
       // S36 — a More like this is a search: Recent keeps its five.
-      if (fresh.length) onMoreLikeThisSet?.(rek.title, fresh, seed);
-      fresh.forEach((r, index) => {
-        setTimeout(() => setVisibleIds((p) => [...p, r.id]), index * 80);
-      });
+      if (fresh.length) onMoreLikeThisSet?.(rek.title, fresh, seed, startedAt);
     } catch (err) {
       console.error("More Like This via engine failed:", err);
       // Named service failure → honest plain-voice copy, same epoch guard
@@ -652,7 +688,11 @@ const ResultsV4: React.FC<ResultsProps> = ({
       if (epochAtStart !== frontierEpochRef.current) return;
       if (isAIServiceError(err)) setExhaustedMessage(err.message);
     } finally {
-      setMltLoading(false);
+      // S45 — a newer set (a search, another More like this) owns these now.
+      if (epochAtStart === frontierEpochRef.current) {
+        setMltLoading(false);
+        setMltComing(0);
+      }
     }
   };
 
@@ -1266,6 +1306,12 @@ const ResultsV4: React.FC<ResultsProps> = ({
           {mltLoading && (
             <RekSkeleton label="Reks Ray™ is finding your reks…" count={5} />
           )}
+          {/* S45 — the places still open in a set that is landing. */}
+          {Array.from({ length: mltComing || (incomingEpoch === frontierEpochRef.current ? coming : 0) }).map((_, i) => (
+            <div key={`coming-${i}`} data-testid="rek-coming">
+              <RekSkeletonCard />
+            </div>
+          ))}
           {/* One inline pulse per in-flight one-card swap (dismiss or mark) */}
           {Array.from({ length: pendingBackfills }).map((_, i) => (
             <RekSkeletonCard key={`backfill-${i}`} />
