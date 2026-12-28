@@ -72,9 +72,11 @@ import {
 import {
   generateWineReks,
   readShelf,
+  streamWineAsk,
   type ShelfRead,
   type WineGenKind,
 } from "../../../src/lib/wineReks";
+import { askBand, cleanWineAsk } from "../../../src/lib/wineAsk";
 
 export const runtime = "nodejs";
 
@@ -1865,6 +1867,129 @@ async function handleWine(w: any): Promise<Response> {
   );
 }
 
+// S49 — wine asked for in words that name no bottle (src/lib/wineAsk.ts):
+// the first set, and its price chip, replacement, Compare to and More like
+// this. Text only; every guarantee the bottle path holds is held here, one
+// pick at a time, so each can go up the moment it is written. No anchor is
+// attested: the words are the person's own, and only the picks can be saved
+// or shared.
+async function handleWineAsk(w: any, hooks: SnapHooks): Promise<Response> {
+  const ask = cleanWineAsk(w?.ask);
+  const kind: WineGenKind | null =
+    w?.kind === "set" || w?.kind === "backfill" || w?.kind === "steer" ? w.kind : null;
+  if (!ask || !kind) return Response.json({ error: "Bad wine request" }, { status: 400 });
+  const chained =
+    kind === "steer" && typeof w?.chained?.name === "string" && w.chained.name.trim()
+      ? {
+          name: w.chained.name.trim().slice(0, 120),
+          description: typeof w.chained.description === "string" ? w.chained.description.slice(0, 600) : "",
+        }
+      : null;
+  if (kind === "steer" && !chained) return Response.json({ error: "Bad wine request" }, { status: 400 });
+
+  const clientId = cleanClientId(w?.clientId);
+  const input = cleanWineInput(w);
+  const need = kind === "backfill" ? 1 : 5;
+  const band = askBand(ask.text, input.chip);
+  const disliked = [...input.rejected, ...(await raceWineDislikes(clientId))];
+  const seen = [...input.seen, ...(chained ? [chained.name] : []), ...(input.goTo ? [input.goTo] : [])];
+  const measured = [chained?.name, input.favorite?.name];
+
+  const reks: ReturnType<typeof withRekTokens> = [];
+  const log = { offered: 0, noText: 0, droppedComparing: 0, droppedSeen: 0, droppedDisliked: 0, droppedBand: 0, droppedSelf: 0 };
+  // One written pick → on the card, or dropped and counted. True = full.
+  const take = (raw: RawWineRek): boolean => {
+    if (reks.length >= need) return true;
+    log.offered++;
+    if (typeof raw?.description !== "string" || !raw.description.trim()) {
+      log.noText++;
+      return false;
+    }
+    const standing = standaloneWineReks([raw], measured);
+    if (!standing.length) {
+      log.droppedComparing++;
+      return false;
+    }
+    const done = finishWineReks(standing, {
+      anchorName: "",
+      anchorCategory: "wine",
+      shelf: null,
+      shelfSnap: false,
+      band,
+      seen: [...seen, ...reks.map((r) => r.name)],
+      disliked,
+      favoriteName: input.favorite?.name ?? null,
+      need: 1,
+    });
+    log.droppedSeen += done.log.droppedSeen;
+    log.droppedDisliked += done.log.droppedDisliked;
+    log.droppedBand += done.log.droppedBand;
+    log.droppedSelf += done.log.droppedSelf;
+    if (!done.reks.length) return false;
+    const [signed] = withRekTokens(done.reks, clientId, "wine");
+    const rek = { ...signed, rank: reks.length + 1 };
+    reks.push(rek);
+    hooks.onRek?.(rek);
+    return reks.length >= need;
+  };
+
+  const ctx = {
+    kind,
+    count: kind === "backfill" ? 3 : 8,
+    ask,
+    band,
+    seen,
+    disliked,
+    favorite: input.favorite,
+    chained,
+    kept: cleanNameList(w?.kept, 20),
+  };
+  // Two asks at most: the second runs when the first left the set short, or
+  // wrote nothing that could be read (S34, S47). A break after picks went
+  // up ships those: honest-short.
+  let goTo: unknown = null;
+  const offered: string[] = [];
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    if (reks.length >= need || (attempt === 2 && kind === "backfill" && log.offered > 0) || hooks.signal?.aborted) break;
+    try {
+      const read = await streamWineAsk(
+        STANDALONE_WINE_VOICE,
+        { ...ctx, seen: [...seen, ...offered] },
+        take,
+        hooks.signal
+      );
+      goTo = goTo ?? read.goTo;
+      offered.push(...read.offered);
+    } catch (err) {
+      if (hooks.signal?.aborted) break; // they left; nothing failed
+      if (reks.length === 0) throw err;
+      console.warn("[wine] ask broke off — the picks already up stand", {
+        have: reks.length,
+        attempt,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      break;
+    }
+  }
+  const reference: WineReference | null = input.favorite ? referenceTaste(input.favorite, goTo) : null;
+  console.info("[wine] ask", {
+    kind,
+    words: ask.text.length,
+    style: !!ask.style,
+    band: band ? `${band.min}-${band.max}${band.chip ? ` (${band.chip})` : ""}` : null,
+    seen: seen.length,
+    disliked: disliked.length,
+    reference: !!reference,
+    ...log,
+    shipped: reks.length,
+  });
+  if (kind === "backfill") return Response.json({ rek: reks[0] ?? null, band }, { status: 200 });
+  return Response.json(
+    { reks, band, reference, ...(reks.length === 0 && band ? { notice: WINE_NONE_LEFT } : {}) },
+    { status: 200 }
+  );
+}
+
 // Plain voice: the guarantees left nothing (the visit has seen every fit
 // in this price range). Honest-short, never canned-full.
 const WINE_NONE_LEFT =
@@ -1881,7 +2006,9 @@ const DENSE_SHELF_MSG = "That's a lot of bottles. Try one or two shelves.";
 // S13b — early paint. With { stream: "ndjson" } the shelf read's bottles
 // go out the moment it finishes; the final line carries the same status
 // and body the JSON path returns.
-type SnapHooks = { body?: any; onShelf?: (read: ShelfRead) => void };
+// S49 — a wine ask's picks go out the same way, one line each; `signal`
+// ends the model call when the person has left.
+type SnapHooks = { body?: any; onShelf?: (read: ShelfRead) => void; onRek?: (rek: unknown) => void; signal?: AbortSignal };
 
 async function handlePost(req: Request, hooks: SnapHooks = {}) {
   try {
@@ -1900,6 +2027,7 @@ async function handlePost(req: Request, hooks: SnapHooks = {}) {
       (body?.anchorDetail && typeof body.anchorDetail === "object" && body.anchorDetail) ||
       (body?.chain && typeof body.chain === "object" && body.chain) ||
       (body?.wine && typeof body.wine === "object" && body.wine) ||
+      (body?.wineAsk && typeof body.wineAsk === "object" && body.wineAsk) ||
       null;
     if (textBranch) {
       const capped = await capGate(textBranch.clientId, "reksnap-text");
@@ -1925,6 +2053,11 @@ async function handlePost(req: Request, hooks: SnapHooks = {}) {
     // re-roll) are text-only too.
     if (body?.wine && typeof body.wine === "object") {
       return await handleWine(body.wine);
+    }
+
+    // S49 — wine asked for in words that name no bottle.
+    if (body?.wineAsk && typeof body.wineAsk === "object") {
+      return await handleWineAsk(body.wineAsk, hooks);
     }
 
     // S3.0 — a TYPED wine (or other non-media item) by name: the same
@@ -2744,7 +2877,7 @@ export async function POST(req: Request) {
   return withLlmContext(req, async () => {
     const body = await req.json().catch(() => ({}));
     // S40 — a 5xx answer is counted as a server error shown to the person.
-    const lane = body?.wine && typeof body.wine === "object" ? "wine" : "snap";
+    const lane = (body?.wine && typeof body.wine === "object") || (body?.wineAsk && typeof body.wineAsk === "object") ? "wine" : "snap";
     if (body?.stream !== "ndjson") {
       try {
         const res = await handlePost(req, { body });
@@ -2770,6 +2903,8 @@ export async function POST(req: Request) {
               scene: read.scene,
               bottles: read.bottles.map((b) => ({ name: b.name, price: b.price })),
             }),
+          onRek: (rek) => void write({ type: "rek", rek }),
+          signal: req.signal,
         });
       } catch (err) {
         console.error("[reksnap] ndjson handler threw", err);

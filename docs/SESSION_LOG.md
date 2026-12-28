@@ -942,3 +942,31 @@ New `validate-s48-tv-wine-review` 63 checks and `pw-s48-tv` 24; every suite, tsc
 No env, SQL or migration changes.
 
 **§0 check: consistent.** The typed name opens the thing typed; the bar follows the words.
+
+## Session 49 — Wine asked for in words lands on the wine cards — 2026-12-28 — branch auto/s49-wine-in-your-words, with Sessions 47–48 (cloud session)
+
+**Brief (Brad, in chat, with a screenshot of the live app):** "I read about Meursault burgandy France and I typed it in and got the response in the image. Do you think you can fix it. I think it's a holdover from a much earlier build."
+
+### WHAT WAS WRONG
+- He's right. S3.0 sends typed wine to the wine engine only when the words name ONE bottle. A place, grape, style, meal or mood, and every wine style chip, kept the first search screen: thumbs, "Your shortlist", no price, no taste bars, no Share, no Compare to. S17 moved Movies and TV off that screen and left wine for later.
+- That path's prompt has no rule about what a person can buy: his first two picks were Arnaud Ente and Roulot, scarce bottles, with no price shown.
+- It also skipped the wine lane's guarantees: dislikes by producer, no repeats in a visit, the price range.
+
+### SHIPPED
+- **A wine ask** (`src/lib/wineAsk.ts`; `/api/reksnap` `wineAsk`; `streamWineAsk` in `wineReks.ts`): typed, spoken and chip searches on Wine that name no bottle. Same cards as a snapped or named bottle, under a header with the words. Picks go up one at a time and the call stops at five; a short set is asked once more (S47's rule).
+- The price chips, Not for me, More like this and Compare to all answer the same words. Compare to starts unchecked.
+- A price in the words ("under $20") or spoken is now a guarantee and lights its chip. It was a hint in the prompt.
+- **The prompt, for Brad's OK:** the locked wine voice is unchanged. New framing: a place, grape or style is literal; producers a person can really find in the US; prices people normally pay, never a collector's bottle; with a price range that place doesn't sell in, the closest-tasting wines that do.
+- The words are never signed as a card, so nobody can share a card made of their own text; the picks are signed as before.
+- **Gone from Wine with the old screen:** the "Your shortlist" row (S17 dropped it from Movies and TV). Earlier likes still hint at the picks.
+
+### FOUND
+- The production minifier turned `\\b` inside a template-string regex into a backspace, so a check that passed in tests failed in the build. Only this session's new line was hit (the whole build was searched). The browser test covers it.
+
+### TESTS
+New `validate-s49-wine-ask` 29/29 and `pw-s49-wine-ask` 20/20; all 71 suites, ten other browser suites, tsc, lint and build pass. s6, s9 and s36 pinned lines that changed on purpose. Not run: a real model call on this path, so the preview is the live check of the picks.
+
+### PROMOTION
+No env, SQL or migration changes.
+
+**§0 check: consistent.** The words typed get the lane's best answer, priced, sooner on screen.

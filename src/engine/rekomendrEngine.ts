@@ -285,6 +285,14 @@ const TONE_BY_VIBE: Record<string, string> = {
     "plush and warming — full body, dark fruit, round texture — not lean, sharp, or austere",
 };
 
+// S49 — a vibe as words for the wine engine: "Easy Sipper (easygoing — …)".
+export function vibeInWords(vibe: string | null | undefined): string | null {
+  const v = (vibe ?? "").trim();
+  if (!v) return null;
+  const tone = TONE_BY_VIBE[v];
+  return tone ? `${v} (${tone})` : v;
+}
+
 // The single tone line every path (fresh search, backfill, MLT) appends
 // when a vibe is active — the mapping lives HERE only, never copied per
 // path. Unknown vibe → null (fail-soft, lane-only behavior).
