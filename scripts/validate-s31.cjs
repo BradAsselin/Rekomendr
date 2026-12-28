@@ -211,7 +211,7 @@ const PLAIN = [
   const added = eng.filter((l) => l.startsWith("+")).map((l) => l.slice(1));
   // S35 moved the engine's extractJsonArray, verbatim, to src/lib/jsonArray.ts.
   const movedS35 = fs.readFileSync(path.join(ROOT, "src/lib/jsonArray.ts"), "utf8").split(/\r?\n/).map((l) => l.trim().replace(/^export /, "")).filter(Boolean);
-  check("engine: every removed line comes back with only hasSeed → placeAgainstSeed (or the referent moved inside it)", removed.filter((l) => !added.includes(l.replace("hasSeed", "placeAgainstSeed")) && !(l.trim() && movedS35.includes(l.trim())) && !/^Comparative referent|^the seed title, \$\{seedTitle\}|^\s*: ""$|^`$/.test(l.trim())), []);
+  check("engine: every removed line comes back with only hasSeed → placeAgainstSeed (or the referent moved inside it)", removed.filter((l) => !(l.trim() === '"year": 2014,' && added.some((a) => a.trim().startsWith('"year": 2014,${category === "Books"'))) /* S50: a book names its author */ && !added.includes(l.replace("hasSeed", "placeAgainstSeed")) && !(l.trim() && movedS35.includes(l.trim())) && !/^Comparative referent|^the seed title, \$\{seedTitle\}|^\s*: ""$|^`$/.test(l.trim())), []);
   check("engine: no prompt sentence was reworded", added.filter((l) => /^(- |  - )[A-Z]/.test(l.trim()) && !removed.includes(l)).length, 0);
   const med = changed(diff("src/lib/mediaReks.ts"));
   check("mediaReks: no line of CHOOSER_PROMPT itself changed", med.filter((l) => l.startsWith("-") && /^-\s+"/.test(l)), []);

@@ -108,7 +108,7 @@ const cardOf = (page, text) => page.locator("div.rounded-2xl", { has: page.getBy
       await page.waitForTimeout(1200);
       const anchor = cardOf(page, "Rebecca (1938)");
       const rek = cardOf(page, "Jane Eyre (1900)");
-      check("covers asked of /api/covers (title, year), none of /api/facts", [log.covers.length > 0, log.covers.flatMap((b) => b.items.map((i) => Object.keys(i).sort().join(","))).every((k) => k === "title,year"), log.facts.length], [true, true, 0]);
+      check("covers asked of /api/covers (title, author, year), none of /api/facts", [log.covers.length > 0, log.covers.flatMap((b) => b.items.map((i) => Object.keys(i).sort().join(","))).every((k) => k === "author,title,year"), log.facts.length], [true, true, 0]);
       check("the anchor: cover, author, ☆ · Save (no ×), Read it, no thumbs", [
         await anchor.locator("img[data-poster]").count(),
         (await anchor.innerText()).includes("Author of Rebecca"),

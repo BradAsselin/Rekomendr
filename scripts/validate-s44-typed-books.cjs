@@ -63,7 +63,7 @@ globalThis.fetch = async (url) => {
   const u = new URL(String(url));
   ol.push(String(url));
   if (olMode === "down") return new Response("no", { status: 503 });
-  const docs = olMode === "hit" ? [{ title: u.searchParams.get("title"), author_name: ["Herman Melville"], cover_i: 7 }] : [];
+  const docs = olMode === "hit" ? [{ title: u.searchParams.get("title") || (u.searchParams.get("q") || "").replace(/^title:\((.*)\)$/, "$1"), author_name: ["Herman Melville"], cover_i: 7 }] : [];
   return new Response(JSON.stringify({ docs }), { status: 200, headers: { "content-type": "application/json" } });
 };
 
@@ -85,7 +85,7 @@ const ask = async (text, extra = {}) => {
 (async () => {
   out("\nA typed title lands as the anchor");
   let r = await ask("moby dick");
-  check("200 with the book itself", [r.status, r.body.detected_item], [200, { name: "Moby Dick", description: LINE, category: "books" }]);
+  check("200 with the book itself", [r.status, r.body.detected_item], [200, { name: "Moby Dick", description: LINE, category: "books", author: "Herman Melville" }]);
   check("no picks yet (the re-roll fetches them)", r.body.results.similar, []);
   const { verifyAnchor } = require(path.join(OUT, "src/lib/mintToken.js"));
   const att = { name: "Moby Dick", category: "books", short: LINE, long: null, clientId: CLIENT };
@@ -93,7 +93,7 @@ const ask = async (text, extra = {}) => {
   check("one classify, one card text", calls.map((c) => c.step), ["classify", "lines"]);
   check("the writer is told the title and author", calls[1].user, "Book: Moby Dick\nAuthor: Herman Melville");
   check("S46: written in the Books cards' voice, not the photo read's", [calls[1].system.includes("TELL THE STORY"), calls[1].system.includes("reading a single photo")], [true, false]);
-  check("Open Library gets title and author only", [...new URL(ol[0]).searchParams.keys()].sort(), ["author", "fields", "lang", "limit", "title"]);
+  check("Open Library gets the title only (S50: the author picks among the answers)", [...new URL(ol[0]).searchParams.keys()].sort(), ["fields", "lang", "limit", "q"]);
   check("no client id leaves for Open Library", ol.some((u) => u.includes(CLIENT)), false);
 
   out("\nWhat is not a title still searches");

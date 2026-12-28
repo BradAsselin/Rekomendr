@@ -2,16 +2,16 @@
 
 One page. Read it at the top of every session, before the session log; update it at the end (charter §3.14). The session log is the history; this page is the present.
 
-**Updated:** 2026-12-28, Session 49.
+**Updated:** 2026-12-28, Session 50.
 
 ## Last session
+- **Session 50** — wine on the Movies/TV card, a wine Save that reaches the Saved list, a whole Undo everywhere, and the Books check (years, authors, covers, a/an) — 2026-12-28 — branch `auto/s50-wine-cards-and-books`.
 - **Session 49** — every wine search that names no one bottle (a place, grape, style, mood or style chip) runs on the wine engine and lands on the wine cards — 2026-12-28 — branch `auto/s49-wine-in-your-words` (holds Sessions 47–48 too).
 - **Session 48** — the TV-lane check, wine's short sets, category words ("books about…"), synopsis-only movie and show cards, a code review — 2026-12-24 — branch `auto/s48-tv-wine-review` (holds Session 47 too).
-- **Session 47** — a short wine set is topped up once; a foreign edition's cover gives way to an English one — 2026-12-24 — branch `auto/s47-wine-five-covers`.
-- **Next free session number: 50.**
+- **Next free session number: 51.**
 
 ## Production
-- `origin/release/v2` is at `3efa6ae` (PR #146, 2026-12-24): Sessions 1–46 are live. 47 (#144), 48 (#145) and 49 are waiting.
+- `origin/release/v2` is at `32cd9c9` (PR #148, 2026-12-28): Sessions 1–49 are live. 50 (#149) is waiting, and matters soon: until it is live, a saved wine misses the Saved list.
 
 ## Models (as `/api/health` reports, 2026-11-10)
 - Opus 5.5: shelf.
@@ -28,7 +28,7 @@ One page. Read it at the top of every session, before the session log; update it
 6. **Recent:** every search with its five picks, on the device only; reopening makes no request; opened picks get a blue dot.
 7. **Share cards:** every card can be shared as a permanent link (`/a/<id>`, §2.13) with an image preview. The page has "5 more like this" (S46; was Open Rekomendr; opens the card in the app as a More like this set, "From [Name]") and Get the app (the home-screen steps).
 8. A model reply that fails to parse is retried once, silently, on every path. An AI search's cards go up one at a time as they are written (S45).
-9. **Books** use the Movies/TV card in both lanes (typed and snapped): an Open Library cover, the author, ☆ · Save · ×, "Read it", Share. A shared book card keeps its own line; the card page shows the cover and author, looked up once and stored on the row.
+9. **One card for Movies, TV, Books and Wine (S50):** ☆ · Save · ×, swipes, one Undo, Share. Books add an Open Library cover, the author and "Read it"; a wine has its price under the name and its taste bars. Snapped products keep thumbs. A shared book card keeps its own line; the card page shows the cover and author, looked up once and stored on the row.
 
 ## Standing rules in one place
 - Self-merge to main when green. Never touch release/v2, never deploy --prod, never set Production env vars. Brad promotes.
@@ -43,10 +43,10 @@ One page. Read it at the top of every session, before the session log; update it
 - `next` 14 gets no more security fixes (they start at 15.5): upgrade in its own PR. The image resizer, the worst of it, is off (S48).
 - `/api/openai` takes the prompt from the browser: with a made-up device id anyone could spend the AI credit, 300 calls a day per id. Building prompts on the server is the fix; a monthly limit in the Anthropic console is the backstop.
 - Dead code for Build 5: `/api/vision`, `app_backup*`, `test-supabase.*`, `public/index.html`, the old React pages and nine unused components, `react-router-dom`.
-- S49: the first search screen's Wine code in `ResultsV4` and the engine only serves sets reopened from Recent; Build 5 can drop it. A regex built from a template string that holds only constants breaks in the production minifier: write regex literals.
+- The first search screen's Wine code in `ResultsV4` and the engine is dead since S50 (Build 5). Write regex literals: one built from a constant template string breaks in the production minifier (S49).
 
 ## Open items (Sessions 45–47)
-- A snapped book cover still gets the photo read's short text; typed and tapped books have the Books voice (S46).
+- Books, wording, Brad's call (S50): last sentences keep opening "You'll be…" / "You'll catch yourself…"; the five under a typed book, and a snapped book, use the photo read's voice, not the Books cards'.
 - `pw-s31`, `pw-s32`, `pw-s33` read TMDb live and haven't run since S43.
 - Movies/TV throw the AI's write-up away for TMDb's synopsis; asking only for titles there would be faster still. A prompt change: Brad's call, after a side-by-side.
 - "Time to results" for More like this and snaps read about 0 s before Session 45 and will look slower after it; that's the timing being fixed.

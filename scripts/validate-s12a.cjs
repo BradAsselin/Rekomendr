@@ -69,7 +69,7 @@ check("renders nothing outside the allow-list", star.includes("if (!goToCategory
 const snap = read("src/components/RekSnapResults.tsx");
 check("snap lane: health is checked before the go-to star", snap.includes("!anchorIsHealthMedical && goToCategoryFor(category ?? detectedCategory) ? ("), true);
 check("snap lane: the anchor star carries its TMDb id", snap.includes("tmdbId: name === result.detected_item.name ? result.media?.id ?? null : null"), true);
-check("snap lane: rek cards get the star (frontier + trail)", (snap.match(/rek\.wine \|\| goToCategoryFor\(/g) || []).length, 2);
+check("snap lane: rek cards get the star (frontier + trail)", (snap.match(/rek\.wine \|\| (?:anchorIsWine \|\| )?goToCategoryFor\(/g) || []).length, 2);
 check("snap lane: wine star path kept", snap.includes("anchorIsWine && isWineCategory(category ?? detectedCategory) ? ("), true);
 const res = read("src/components/ResultsV4.tsx");
 // S17 — a D2 frontier card (Movies/TV) always carries the star: `d2 ? <GoToStar …/> : starFor(rek)`.

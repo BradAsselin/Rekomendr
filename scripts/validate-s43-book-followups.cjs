@@ -59,7 +59,7 @@ globalThis.fetch = async (url) => {
   const u = new URL(String(url));
   if (u.hostname === "openlibrary.org") {
     olCalls.push(String(url));
-    const t = (u.searchParams.get("title") || "").toLowerCase();
+    const t = (u.searchParams.get("title") || (u.searchParams.get("q") || "").replace(/^title:\((.*)\)$/, "$1")).toLowerCase();
     const docs = t === "rebecca" ? [{ title: "Rebecca", author_name: ["Daphne du Maurier"], cover_i: 4242, first_publish_year: 1938 }] : t === "the maid" ? [{ title: "The Maid", author_name: ["Nita Prose"] }] : [];
     return new Response(JSON.stringify({ docs }), { status: 200 });
   }
@@ -146,7 +146,7 @@ const render = async (mod, id = book.id) => {
   check("a real book: signed, as Books, exactly the card's line", [r.ok, r.item], [true, { name: "Rebecca", category: "Books", short: line }]);
   check("…the token verifies as /api/save checks it (short only, this client)", verifyAnchor({ name: "Rebecca", category: "Books", short: line, long: null, clientId: "anon_agent_s43_x1" }, r.token), true);
   check("…and not for another client, or other text", [verifyAnchor({ name: "Rebecca", category: "Books", short: line, long: null, clientId: "anon_agent_other" }, r.token), verifyAnchor({ name: "Rebecca", category: "Books", short: line + "!", long: null, clientId: "anon_agent_s43_x1" }, r.token)], [false, false]);
-  check("…the lookup sent the title only", olCalls.every((u) => { const k = [...new URL(u).searchParams.keys()].sort().join(","); return k === "fields,lang,limit,title"; }), true);
+  check("…the lookup sent the title only", olCalls.every((u) => { const k = [...new URL(u).searchParams.keys()].sort().join(","); return k === "fields,lang,limit,q"; }), true);
   r = await post({ action: "book-card", title: "A Book That Is Not There", short: line, clientId: "anon_agent_s43_x1" });
   check("not on Open Library: no card", [r.ok, r.reason, !!r.token], [false, "not_found", false]);
   r = await post({ action: "book-card", title: "The Maid", short: line, clientId: "anon_agent_s43_x1" });
@@ -180,10 +180,10 @@ const render = async (mod, id = book.id) => {
 
   out("\n3. Snapped books on the D2 card (source)");
   const snap = src("src/components/RekSnapResults.tsx");
-  check("D2 covers Movies, TV and Books", snap.includes('return c === "movies" || c === "tv" || c === "books";'), true);
-  check("books ask /api/covers (title, year only), never /api/facts", snap.includes('bookAsk.push({ title: name, year: typeof body.year === "number" ? body.year : null });') && snap.includes('void fetch("/api/covers"'), true);
+  check("D2 covers Movies, TV and Books (S50: and Wine)", snap.includes('return c === "movies" || c === "tv" || c === "books" || isWineRaw(raw);'), true);
+  check("books ask /api/covers (title, author, year only), never /api/facts", /bookAsk\.push\(\{\s*title: name,\s*author: typeof body\.author === "string" && body\.author \? body\.author : null,\s*year: typeof body\.year === "number" \? body\.year : null,\s*\}\);/.test(snap) && snap.includes('void fetch("/api/covers"'), true);
   check("the cover in the poster box; author as the facts line", [snap.includes("<PosterThumb key={factsFor(name)?.coverUrl ?? \"none\"} url={factsFor(name)?.coverUrl}"), snap.includes("facts: typeof c.author === \"string\" && c.author ? [c.author] : []")], [true, true]);
-  check("server marks follow the anchor's kind (a saved book never lights a same-named film)", [snap.includes('const marksFor = (anchorCategory: unknown) => (isBookCategory(anchorCategory) ? BOOK_MARKS : MEDIA_MARKS);'), (snap.match(/marksFor\(result\??\.detected_item\.category\)\.has\(x\.category\)/g) || []).length], [true, 2]);
+  check("server marks follow the anchor's kind (a saved book never lights a same-named film)", [snap.includes('isWineRaw(anchorCategory) ? WINE_MARKS : isBookCategory(anchorCategory) ? BOOK_MARKS : MEDIA_MARKS;'), (snap.match(/marksFor\(result\??\.detected_item\.category\)\.has\(x\.category\)/g) || []).length], [true, 2]);
 
   out("\n4. Movies/TV show 'You liked this in …'");
   check("every D2 card passes its resurfaced note", (rv.match(/markerLine=\{d2 \? rek\.resurfacedNote : rek\.resurfacedNote \?\? rek\.screenNote\}/g) || []).length, 2);

@@ -25,6 +25,7 @@ import { getAnonymousClientId } from "../lib/clientId";
 import { shortSynopsis } from "../lib/synopsis";
 import { dropComparingSentences } from "../lib/standaloneLine";
 import { extractJsonArray } from "../lib/jsonArray";
+import { fixArticles } from "../lib/articles";
 import { isItemStream, readItemStream } from "../lib/itemStream";
 // S1.5 — the real-title guard. Movies/TV only; the lookup itself lives
 // server-side (TMDB_API_KEY never reaches the browser, and this engine
@@ -539,6 +540,7 @@ function pickCohesiveFive(args: {
 type GeneratedRekWire = {
   title?: string;
   year?: number | string;
+  author?: string; // Books (S50)
   short?: string;
   long?: string;
   genre?: string;
@@ -570,16 +572,24 @@ function sanitizeGeneratedRek(item: GeneratedRekWire, category: Category): Rek |
 
   if (!rawTitle) return null;
 
+  // S50 — a year the card can't stand behind is no year (0: every card
+  // shows none). It used to become this year: "Moby-Dick (2026)", because
+  // nothing before 1900 was believed, though a book can be of any age.
+  const oldest = category === "Books" ? 1000 : 1900;
   const rawYear = Number(item?.year);
   const year =
-    Number.isFinite(rawYear) && rawYear >= 1900 && rawYear <= 2100
+    Number.isFinite(rawYear) && rawYear >= oldest && rawYear <= 2100
       ? Math.round(rawYear)
-      : extractedYear && extractedYear >= 1900 && extractedYear <= 2100
+      : extractedYear && extractedYear >= oldest && extractedYear <= 2100
       ? extractedYear
-      : new Date().getFullYear();
+      : 0;
 
-  const short = String(item?.short ?? "").trim();
-  const long = String(item?.long ?? "").trim();
+  const short = fixArticles(String(item?.short ?? "").trim());
+  const long = fixArticles(String(item?.long ?? "").trim());
+  // S50 — a book's author is on its card from the start, and picks the
+  // right book for the cover (openLibrary.ts); a lookup by title alone put
+  // someone else's name on translated books.
+  const author = category === "Books" ? String(item?.author ?? "").replace(/\s+/g, " ").trim().replace(/^First Last$/i, "").slice(0, 120) : "";
   const genre = String(item?.genre ?? "").trim();
 
   const safeShort =
@@ -612,6 +622,7 @@ function sanitizeGeneratedRek(item: GeneratedRekWire, category: Category): Rek |
     trailerUrl,
     tier: "T3",
     isFavorite: false,
+    ...(author ? { facts: [author] } : {}),
   };
 }
 
@@ -808,7 +819,7 @@ Output format:
 ${backfill ? `{ "results": [` : "["}
   {
     "title": "Example Title",
-    "year": 2014,
+    "year": 2014,${category === "Books" ? '\n    "author": "First Last",' : ""}
     "short": "${
       placeAgainstSeed
         ? `Three sentences: the setup (characterized role + premise only this title has), the complication (setup only, never a twist), then the placement — tone, pace, or temperature against ${seedTitle}, named or as a bare comparative.`
@@ -958,7 +969,7 @@ async function dropUnresolvedMediaTitles(
   if (!kind || candidates.length === 0) return { survivors: candidates, fake: 0, unverifiable: 0 };
 
   const { enabled, resolved, answered, matches } = await verifyTitlesViaApi({
-    items: candidates.map((r) => ({ title: r.title, year: r.year, kind })),
+    items: candidates.map((r) => ({ title: r.title, year: r.year || null, kind })),
     anchor: ctx.anchor,
     path: ctx.path,
     category: ctx.category,
