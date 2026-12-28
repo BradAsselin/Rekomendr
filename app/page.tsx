@@ -14,7 +14,7 @@ import RecipeModal from "../src/components/RecipeModal";
 import GetAppLine from "../src/components/GetAppLine";
 import { isStandalone, pointManifestAt } from "../src/lib/installPrompt";
 import { getAppAskDue, noteGetAppDismissed, noteResultsShown, openGetApp } from "../src/lib/getApp";
-import { getMoreLikeThisSet, getTop5FromEngine, type Rek } from "../src/engine/rekomendrEngine";
+import { getMoreLikeThisSet, getTop5FromEngine, vibeInWords, type Rek } from "../src/engine/rekomendrEngine";
 import { fetchCompareLines, fetchSlots, type RefIn, type SlotRequest } from "../src/lib/slotsClient";
 import {
   clearIfCategoryChanged,
@@ -41,7 +41,7 @@ import {
 } from "../src/lib/userPrefs";
 import { AIServiceError, isAIServiceError, readServiceFailure } from "../src/lib/aiServiceError";
 import { asToken } from "../src/lib/shareSnapshot";
-import { bandFor, bandText, isWineCategory } from "../src/lib/wineShelf";
+import { bandFor, bandText, isWineCategory, type PriceChip } from "../src/lib/wineShelf";
 import {
   getWineFavorite,
   syncWineState,
@@ -69,6 +69,9 @@ import { isHealthMedical } from "../src/lib/categoryGates";
 import { goTosFor, logGoToEvent, syncGoTos } from "../src/lib/goTos";
 import { goToCategoryFor, BAR_CATEGORY } from "../src/lib/goToCategory";
 import { publishBarCategory } from "../src/lib/barCategory";
+import { askedCategory } from "../src/lib/askedCategory";
+import { askBand, type WineAsk } from "../src/lib/wineAsk";
+import { fetchWineAsk } from "../src/lib/wineAskClient";
 
 // S24a — what steers a recipe: the person's own words naming a title
 // (S13c, never stored) first, then the refs chosen in "Compare to…".
@@ -307,9 +310,30 @@ function typedTextFromQuery(query: string): string {
   return (parts[2] || "").trim();
 }
 
+function vibeFromQuery(query: string): string | null {
+  const v = ((query || "").split("||")[4] || "").trim();
+  return v.toLowerCase().startsWith("vibe:") ? v.slice(5).trim() || null : null;
+}
+
 function laneFromQuery(query: string): string | null {
   const parts = (query || "").includes("||") ? query.split("||") : query.split("|");
   return (parts[1] || "").trim() || null;
+}
+
+// One known title as the card (TMDb only, no model call): a go-to's tile,
+// or the title the mood parse read in misspelt words (S48).
+async function openTitle(t: { kind: "movie" | "tv" | null; id: number | null; name: string; category: Category }): Promise<SnapResult | null> {
+  try {
+    const res = await fetch("/api/anchor", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "open", ...t, clientId: getAnonymousClientId() }),
+    });
+    const data = await res.json().catch(() => null);
+    return res.ok && data?.anchor?.detected_item ? (data.anchor as SnapResult) : null;
+  } catch {
+    return null;
+  }
 }
 
 // S3.0 — does the typed text name one specific title (movies/TV, against
@@ -636,7 +660,7 @@ export default function Page() {
   const [snapLimitReached, setSnapLimitReached] = useState(false);
   // S3.0 — a typed media anchor's reks, fetched after the anchor shows.
   const [reksPending, setReksPending] = useState(false);
-  const [lateReks, setLateReks] = useState<{ reks: SnapRek[]; notice?: string } | null>(null);
+  const [lateReks, setLateReks] = useState<{ reks: SnapRek[]; notice?: string; grows?: boolean } | null>(null);
   // S13b — early paint: the bottles a shelf snap read, shown while the
   // picks are still being written. Cleared when the snap lands or fails.
   const [shelfPreview, setShelfPreview] = useState<{ name: string; price: number | null }[] | null>(null);
@@ -1086,25 +1110,7 @@ export default function Page() {
     setSearchError(null);
     setSnapLoading(true);
     setBarCategoryHint((h) => ({ value: BAR_CATEGORY[t.category], n: h.n + 1 }));
-    let anchor: SnapResult | null = null;
-    try {
-      const res = await fetch("/api/anchor", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "open",
-          kind: t.tmdbKind,
-          id: t.tmdbId,
-          name: t.name,
-          category: BAR_CATEGORY[t.category],
-          clientId: getAnonymousClientId(),
-        }),
-      });
-      const data = await res.json().catch(() => null);
-      anchor = res.ok && data?.anchor?.detected_item ? (data.anchor as SnapResult) : null;
-    } catch {
-      anchor = null;
-    }
+    const anchor = await openTitle({ kind: t.tmdbKind, id: t.tmdbId, name: t.name, category: BAR_CATEGORY[t.category] });
     if (snapId !== snapIdRef.current) return;
     if (!anchor?.media) {
       console.warn("[go-to-open] fallback to the typed search", { category: t.category });
@@ -1391,7 +1397,10 @@ export default function Page() {
     // Compare to references don't steer it or add lines; it starts off.
     // S36 — `mltName`: the title a More like this started from (Recent's
     // "More like [Title]"); `rerun`: a Compare to re-run, never an entry.
-    opts?: { mlt?: boolean; mltName?: string; rerun?: boolean }
+    // S48 — `asked`: the words named this category ("books about the sea"
+    // on the Movies bar), so they are a request, never a title.
+    // S49 — `winePrice`: a price spoken with a wine mood, held like a tap.
+    opts?: { mlt?: boolean; mltName?: string; rerun?: boolean; asked?: boolean; winePrice?: PriceChip | null }
   ) => {
     const searchId = ++searchIdRef.current;
     const mlt = !!opts?.mlt;
@@ -1475,9 +1484,9 @@ export default function Page() {
       // (both in flight at once); a title still wins.
       const typedMood =
         !slotReq && !!typedText && (nextCategory === "Movies" || nextCategory === "TV Shows");
-      const [prefs, typedAnchor, mood] = await Promise.all([
+      const [prefs, namedAnchor, mood] = await Promise.all([
         loadPrefsForCategory(nextCategory),
-        typedText && !parsedMood ? resolveTypedAnchor(typedText, nextCategory, mlt) : Promise.resolve(null),
+        typedText && !parsedMood && !opts?.asked ? resolveTypedAnchor(typedText, nextCategory, mlt) : Promise.resolve(null),
         parsedMood
           ? Promise.resolve(parsedMood)
           : typedMood
@@ -1485,6 +1494,26 @@ export default function Page() {
             : Promise.resolve(null),
       ]);
       if (searchId !== searchIdRef.current) return;
+
+      let typedAnchor = namedAnchor;
+      if (typedText && !typedAnchor && !parsedMood && !mlt && !opts?.rerun) {
+        if (mood?.isTitle && mood.goTo) {
+          // S48 — not a title as spelt, but every word is one the parse knew
+          // ("ted laso", "curb", "only murders"): that title is the card.
+          typedAnchor = await openTitle({ kind: mood.goTo.tmdbKind ?? null, id: mood.goTo.tmdbId ?? null, name: mood.goTo.name, category: mood.category });
+          if (searchId !== searchIdRef.current) return;
+        }
+        // S48 — the words name another category: that's the search, and the
+        // bar moves with it.
+        const asked = typedAnchor || opts?.asked ? null : askedCategory(typedText);
+        if (asked && asked !== nextCategory) {
+          console.info("[asked-category]", { bar: nextCategory, asked });
+          clearIfCategoryChanged(asked);
+          setBarCategoryHint((h) => ({ value: asked, n: h.n + 1 }));
+          const screenMood = asked === "Movies" || asked === "TV Shows" ? mood ?? undefined : undefined;
+          return await handleSearch(`${asked}||||${typedText}||mode:ai`, asked, undefined, undefined, voice, screenMood, { asked: true });
+        }
+      }
 
       if (typedAnchor) {
         const snapId = snapIdRef.current;
@@ -1537,6 +1566,58 @@ export default function Page() {
           );
         } else {
           remember(anchorCat, picksFromSnap(shownList(typedAnchor), anchorCat), snapRestoreOf(typedAnchor, seed, mlt && !media));
+        }
+        return;
+      }
+
+      // S49 (Brad, 2026-12-28) — wine that names no one bottle ("Meursault",
+      // "something bold for steak", a style chip) runs on the wine engine
+      // and lands on the wine cards, one pick at a time, under the words.
+      // It used to fall through to the first search screen.
+      if (nextCategory === "Wine") {
+        const chip = opts?.winePrice ?? null;
+        const text = voice?.said ?? typedText;
+        const style = [laneFromQuery(query), vibeInWords(vibeFromQuery(query))].filter(Boolean).join(", ") || null;
+        const ask: WineAsk = {
+          text,
+          style,
+          label: text ? `“${text}”` : chipsLabel || SURPRISE_ME,
+          liked: prefs.likedTitles.slice(-12),
+        };
+        const snapId = snapIdRef.current;
+        const live = () => searchId === searchIdRef.current && snapId === snapIdRef.current;
+        const base: SnapResult = {
+          detected_item: { name: text || chipsLabel || SURPRISE_ME, description: "", category: "wine" },
+          mode: "similar",
+          results: { similar: [], uses: [], alternatives: [] },
+          wine: { scene: "other", shelfSnap: false, shelf: [], anchor: null, band: askBand(text, chip), favoriteHere: null, ask },
+        };
+        setReks([]);
+        setMltSeed(null);
+        setMltWine(false);
+        setSnapResult(base);
+        setLateReks(null);
+        setReksPending(true);
+        setLoading(false);
+        const done = await fetchWineAsk(ask, {
+          chip,
+          visit: wineVisitPayload(),
+          onReks: (list) => {
+            if (!live()) return false;
+            if (voice) {
+              if (list.length === 1) setVoiceSet(voice.moodId, [list[0].name]);
+              else addToVoiceSet(list[list.length - 1].name);
+            }
+            setLateReks({ reks: list, grows: true });
+            return true;
+          },
+        });
+        if (!live()) return;
+        const notice = done.notice ?? (done.reks.length === 0 ? done.failed || AI_SEARCH_FAILED_MSG : undefined);
+        setLateReks({ reks: done.reks, grows: true, ...(notice ? { notice } : {}) });
+        setReksPending(false);
+        if (done.reks.length > 0) {
+          remember("wine", picksFromSnap(done.reks, "wine"), snapRestoreOf({ ...base, results: { ...base.results, similar: done.reks } }, null, false));
         }
         return;
       }
@@ -1610,8 +1691,8 @@ export default function Page() {
         // each card keeps its synopsis, and "Compare to [Title] ☐" sits
         // over them. References the person chose in Compare to keep their
         // lines as before.
-        const standalone = !!named && runCat !== "Wine" && refsPayload(refsFor(runCat)).length === 0;
-        if (standalone && named && runCat !== "Wine") {
+        const standalone = !!named && refsPayload(refsFor(runCat)).length === 0;
+        if (standalone && named) {
           setMltWine(false);
           setMltSeed({ category: runCat, name: named.name, year: null, tmdbKind: named.tmdbKind ?? null, tmdbId: named.tmdbId ?? null });
         }
@@ -1766,6 +1847,13 @@ export default function Page() {
   // the closest lanes first; never an error.
   const handleVoice = async (transcript: string, bar: string): Promise<VoiceAnswer | null> => {
     const started = Date.now();
+    // S48 — spoken books: the words run as the typed book search ("books
+    // about the sea" on any bar, or anything said on the Books bar).
+    const booksSearch = async (asked: boolean): Promise<VoiceAnswer> => {
+      await handleSearch(`Books||||${transcript}||mode:ai`, "Books", undefined, undefined, { moodId: null, said: transcript }, undefined, { asked });
+      return { mapped: true, category: "Books", laneLabel: null, refinerLabel: null, closest: [] };
+    };
+    if (askedCategory(transcript) === "Books") return booksSearch(true);
     let data: any = null;
     try {
       const res = await fetch("/api/mood", {
@@ -1796,6 +1884,7 @@ export default function Page() {
     }
     if (!data?.ok) return null;
     const cat: string = data.category;
+    if (cat === "Books") return booksSearch(false);
     if (!data.mapped || (cat !== "Movies" && cat !== "TV Shows" && cat !== "Wine")) {
       console.info("[voice] mood not mapped — showing the words", { closest: data.closest?.length ?? 0 });
       return { mapped: false, category: cat, laneLabel: null, refinerLabel: null, closest: data.closest ?? [] };
@@ -1807,11 +1896,11 @@ export default function Page() {
     const voice = { moodId: typeof data.moodId === "string" ? data.moodId : null, said: transcript };
     if (cat === "Wine") {
       // The wine chip search (lane + style vibe). A spoken price rides the
-      // lane slot as words ("Crisp White under $20") — pressure, not a
-      // guarantee; the pick path's band waits for the VOICE PR.
+      // lane slot as words ("Crisp White under $20"), and since S49 as the
+      // price chip too: a guarantee, lit like a tapped one.
       const band = data.price ? bandFor(null, data.price) : null;
       const laneText = [chip.lane, band ? bandText(band) : ""].filter(Boolean).join(" ");
-      await handleSearch(chipQuery("Wine", { label: chip.label, lane: laneText }, refiner), "Wine", undefined, undefined, voice);
+      await handleSearch(chipQuery("Wine", { label: chip.label, lane: laneText }, refiner), "Wine", undefined, undefined, voice, undefined, { winePrice: data.price ?? null });
     } else {
       // S19a — a spoken screen mood runs exactly as the typed one: the same
       // gate, the keyword/reference mood pool, and the AI search on the

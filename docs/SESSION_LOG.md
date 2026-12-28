@@ -869,3 +869,104 @@ No env, SQL or migration changes.
 No env, SQL or migration changes. Cards already shared keep their text and cover (§2.13).
 
 **§0 check: consistent.**
+
+## Session 47 — A short wine set asks once more; English covers — 2026-12-24 — branch auto/s47-wine-five-covers (cloud session)
+
+**Brief (Brad, in chat, with screenshots):** typing Caymus gave the anchor "but only one other card." His preview check of PR #143 went well (book text "spot on"); his Moby-Dick screenshot still shows the comic's cover.
+
+### WINE
+- The engine asks for eight and drops what breaks a guarantee: outside the price range, already shown this visit, a disliked producer, the bottle itself, or a description that only compares. It never asked again, so a set could ship with one.
+- **Not known: which rule dropped Caymus's picks.** Production's logs couldn't be read from here.
+- **Now** a set or More like this that comes up short is topped up once, told what was just offered and the price range (the first ask had to estimate it). Every guarantee holds; still short ships honest-short; a failed second ask ships the first. Only a short set waits for the second ask.
+- `[wine] picks` now logs `droppedComparing`, `topUp` and `shipped`, so the cause shows next time.
+
+### COVERS
+- Session 46 picked the right book; Open Library's own cover for it comes from a French comic edition. When the cover's edition isn't in English and Open Library offers an English one with a cover, that one shows. Otherwise nothing changes. Two more small Open Library reads, only for such books; still the title, author and ISBN only.
+- Not tried against the real Open Library.
+
+### TESTS
+New `validate-s47-wine-and-covers` 15/15; all 69 suites, tsc, lint and build pass. s42, s43 and s44 pinned the lookup's address.
+
+### FOUND, NOT FIXED
+- "books about the sea" typed with the bar on Movies searches Movies: the words name another category.
+- A shared movie card's second paragraph is written by the photo lane's details prompt ("Against Cast Away it has…"), the register Session 46 retired for books.
+
+### PROMOTION
+No env, SQL or migration changes.
+
+**§0 check: consistent.**
+
+## Session 48 — The TV lane, wine's short sets, category words, a code review — 2026-12-24 — branch auto/s48-tv-wine-review, with Session 47 (cloud session)
+
+**Brief (Brad, in chat):** Caymus came back with two, "Im wondering if its because i may have disliked several"; "yes and fix the books search and have tv drop the old style writing and check to make sure tv is working like movies and books I haven't tested that lane. This is the perfect day for a code review."
+
+### WINE
+- Measured on the live app with a new device and no dislikes: Caymus gave 3, 3 and 5; Silver Oak 3; Whispering Angel 5. So dislikes aren't the main cause.
+- **The store rule fought the price.** The picks were told to favor grocery and big-box labels while the range was about $59–$122; the cheap ones were then dropped. **Prompt change, one line, for Brad's OK:** above about $40 the price range comes first, with labels a wine shop, Total Wine or Costco sells at that price.
+- **Dislikes did overreach.** The same producer was judged on its first word alone, so a no on Robert Mondavi banned Robert Hall, and one Château every Château. A shared first word now needs the next one too. The prompt lists each disliked producer once (it listed bottles, and stopped at 60).
+- **Dislikes had two homes (review).** A no on a style-chip card and a no on a snapped or typed set were kept in different tables, and each path read one. Both now read both (`src/lib/wineDislikes.ts`), and the newest word counts: a producer liked or saved after the no is off the list.
+
+### TYPED TITLES (`resolveTypedTitleChecked`)
+Live on the TV bar, Watchmen, Snowpiercer, Mr. & Mrs. Smith and Star Trek opened the films, Law & Order opened SVU, and "Its Always Sunny…", "MASH", "Curb", "Only Murders", "Severance season 2" and "ted laso" opened nothing. On Movies, Star Wars, Spider-Man, The Lord of the Rings, Mission Impossible and names typed without their apostrophe opened nothing.
+- On the TV bar a known show of that name wins outright. Movies keeps S3.0's weighing.
+- The plain name beats its sequels and spin-offs unless it is obscure beside them; a series with no title of that plain name opens at its start. **This replaces S19b's "ambiguous → search"** (its table sent Spider-Man, Mission Impossible and Star Wars to a search).
+- Apostrophes, spaces, hyphens, II for 2, a missing "The" and a trailing "season 2" don't matter. "love", "holiday", "christmas" and a dozen subjects are moods, not titles.
+- Still no title: when the mood parse named one and every typed word is one of its words, give or take a slip, that title opens (`src/lib/titleWords.ts`; `/api/mood` answers `isTitle`). No extra model call.
+
+### CATEGORY WORDS
+"books about the sea" on any bar searches Books and moves the bar, typed or spoken; so do words that name movies, shows or wine (`src/lib/askedCategory.ts`). Only the thing asked for counts, and titles are checked first (Green Book, The Book of Eli).
+
+### CARDS
+- A movie or show card is its synopsis: no second paragraph is written on Share, and its card in the app has no "Show details". Cards already sent keep their text (§2.13). Products and books are unchanged.
+- **Share sat four pixels behind the frame** of every main card (live). It's clear of it now and easier to hit.
+
+### THE TV LANE OTHERWISE
+All 15 chips answered in under a second with facts and posters, and More like this gave five good lines in 3–4 s. Telenovelas (Rebelde led Comedy) are out of the TV pools. Trailers TMDb files with no language now count.
+
+### CODE REVIEW — FIXED
+- 25 known package holes are down to 4 (`next` 14.2.35 and safe updates); the four need Next 15.5.
+- Next's public image resizer, unused by the app and the subject of its worst holes, is off.
+- A search prompt over 100,000 characters is refused.
+- The watched and disliked lists the "never again" rule reads held 300 rows; now 1,000.
+
+### CODE REVIEW — CLEAN
+No secret was ever committed (whole history, public repo). Every write is keyed to its own device; saved cards are private until shared; shared cards run no inline script; the stats page answers 404 without its key; health items stay walled on every path read.
+
+### CODE REVIEW — FOUND, NOT FIXED
+See CURRENT_STATE: Next 15.5, prompts from the browser, dead code.
+
+### TESTS
+New `validate-s48-tv-wine-review` 63 checks and `pw-s48-tv` 24; every suite, tsc, lint and build pass. s16b, s19a, s19b, s21 and s22 pinned lines that changed on purpose. Not run here: real TMDb, wine or AI calls on this code.
+
+### PROMOTION
+No env, SQL or migration changes.
+
+**§0 check: consistent.** The typed name opens the thing typed; the bar follows the words.
+
+## Session 49 — Wine asked for in words lands on the wine cards — 2026-12-28 — branch auto/s49-wine-in-your-words, with Sessions 47–48 (cloud session)
+
+**Brief (Brad, in chat, with a screenshot of the live app):** "I read about Meursault burgandy France and I typed it in and got the response in the image. Do you think you can fix it. I think it's a holdover from a much earlier build."
+
+### WHAT WAS WRONG
+- He's right. S3.0 sends typed wine to the wine engine only when the words name ONE bottle. A place, grape, style, meal or mood, and every wine style chip, kept the first search screen: thumbs, "Your shortlist", no price, no taste bars, no Share, no Compare to. S17 moved Movies and TV off that screen and left wine for later.
+- That path's prompt has no rule about what a person can buy: his first two picks were Arnaud Ente and Roulot, scarce bottles, with no price shown.
+- It also skipped the wine lane's guarantees: dislikes by producer, no repeats in a visit, the price range.
+
+### SHIPPED
+- **A wine ask** (`src/lib/wineAsk.ts`; `/api/reksnap` `wineAsk`; `streamWineAsk` in `wineReks.ts`): typed, spoken and chip searches on Wine that name no bottle. Same cards as a snapped or named bottle, under a header with the words. Picks go up one at a time and the call stops at five; a short set is asked once more (S47's rule).
+- The price chips, Not for me, More like this and Compare to all answer the same words. Compare to starts unchecked.
+- A price in the words ("under $20") or spoken is now a guarantee and lights its chip. It was a hint in the prompt.
+- **The prompt, for Brad's OK:** the locked wine voice is unchanged. New framing: a place, grape or style is literal; producers a person can really find in the US; prices people normally pay, never a collector's bottle; with a price range that place doesn't sell in, the closest-tasting wines that do.
+- The words are never signed as a card, so nobody can share a card made of their own text; the picks are signed as before.
+- **Gone from Wine with the old screen:** the "Your shortlist" row (S17 dropped it from Movies and TV). Earlier likes still hint at the picks.
+
+### FOUND
+- The production minifier turned `\\b` inside a template-string regex into a backspace, so a check that passed in tests failed in the build. Only this session's new line was hit (the whole build was searched). The browser test covers it.
+
+### TESTS
+New `validate-s49-wine-ask` 29/29 and `pw-s49-wine-ask` 20/20; all 71 suites, ten other browser suites, tsc, lint and build pass. s6, s9 and s36 pinned lines that changed on purpose. Not run: a real model call on this path, so the preview is the live check of the picks.
+
+### PROMOTION
+No env, SQL or migration changes.
+
+**§0 check: consistent.** The words typed get the lane's best answer, priced, sooner on screen.

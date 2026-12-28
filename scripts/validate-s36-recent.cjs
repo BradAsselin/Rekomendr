@@ -205,7 +205,7 @@ check("an opened pick gets the dot", saved.includes('data-testid="recent-pick-op
 console.log("\nA typed or spoken title follows S31 (charter §2.14)");
 check("a typed title's five are asked for standalone", search.includes("fetchTypedReks(media, lane, true)"), true);
 check("…under its unchecked Compare to row", search.includes("setMltSeed(titleSeed)"), true);
-check("a title named in the words: no lines unless the person chose refs", search.includes("const standalone = !!named && runCat !== \"Wine\" && refsPayload(refsFor(runCat)).length === 0;"), true);
+check("a title named in the words: no lines unless the person chose refs", search.includes("const standalone = !!named && refsPayload(refsFor(runCat)).length === 0;"), true);
 check("…its five still steered by it (refs unchanged)", search.includes("const refs = steeringRefs(named, runCat);"), true);
 check("…its replacements stand alone too", fn("slotBackfill").includes("s.standalone ? { lines: false as const }"), true);
 const route = read("app/api/slots/route.ts");

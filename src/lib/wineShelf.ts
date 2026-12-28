@@ -281,14 +281,38 @@ export function sameWine(a: string, b: string): boolean {
   return true;
 }
 
+// First words many unrelated producers share. On their own they name no
+// one: Robert Mondavi isn't Robert Hall, Château Montelena isn't Chateau
+// Ste. Michelle, Black Box isn't Black Stallion.
+const SHARED_FIRST = new Set([
+  "chateau", "domaine", "domaines", "clos", "bodega", "bodegas", "casa", "castello", "tenuta",
+  "villa", "quinta", "marques", "weingut", "cantina", "cave", "maison", "santa", "san", "saint",
+  "st", "ste", "monte", "mount", "mt", "don", "dona", "robert", "joseph", "john", "william",
+  "charles", "louis", "francis", "peter", "paul", "jean", "michael", "david", "george", "black",
+  "blue", "green", "gold", "golden", "silver", "big", "old", "grand", "wild", "rock", "stone",
+  "one", "two", "three", "four", "seven",
+]);
+
 // Same producer. The dislike memory works at this level (Brad: "Remember
 // dislikes (e.g. Decoy) so they never return"): one thumbs-down on a Decoy
-// keeps every Decoy off the list.
+// keeps every Decoy off the list. S48 — a shared first word needs the next
+// one to match too, so one dislike can't ban a stranger.
 export function sameProducer(a: string, b: string): boolean {
   const da = nameParts(a).distinct;
   const db = nameParts(b).distinct;
   if (!da.length || !db.length) return false;
-  return da[0] === db[0] || sameWine(a, b);
+  if (sameWine(a, b)) return true;
+  if (da[0] !== db[0]) return false;
+  return !SHARED_FIRST.has(da[0]) || (da.length > 1 && da[1] === db[1]);
+}
+
+// S48 — the dislikes as the prompt needs them: one name per producer,
+// newest first. Eight Decoys told the model one thing eight times, and
+// pushed other producers off the end of the list it is shown.
+export function oncePerProducer(names: string[]): string[] {
+  const out: string[] = [];
+  for (const n of names) if (!out.some((o) => sameProducer(o, n))) out.push(n);
+  return out;
 }
 
 // "Caymus Bonanza Cabernet Sauvignon" → "Caymus Bonanza": the name a

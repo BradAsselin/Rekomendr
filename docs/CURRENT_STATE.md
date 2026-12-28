@@ -2,18 +2,16 @@
 
 One page. Read it at the top of every session, before the session log; update it at the end (charter §3.14). The session log is the history; this page is the present.
 
-**Updated:** 2026-12-24, Session 46.
+**Updated:** 2026-12-28, Session 49.
 
 ## Last session
-- **Session 46** — a book asked for by name has the Books cards' voice and its own cover; a shared card's button reads "5 more like this" — 2026-12-24 — same branch and PR as Session 45 (#143).
-- **Session 45** — an AI search shows each pick as it's written and stops at five; More like this and snaps are timed from the tap — 2026-12-24 — branch `auto/s45-ai-search-streams`.
-- **Session 44** — the lists' × back on screen; a book typed by name (or tapped in a list) lands as the anchor — 2026-12-24 — PR #141, merged as `85f9f03`.
-- **Session 43** — Book follow-ups: the empty Read list in Books, Share on book cards (their own line, the Open Library cover and author on the card page), snapped books on the typed-book card, "You liked this in …" on Movies/TV — 2026-11-22 — PR and SHA in the session log.
-- **Session 41** — Get the app: shared card header, the home-screen sheet, Open Rekomendr lands in the app, the home ask, wine Compare to by color — 2026-11-22 — PR #136, merged as `3baa0bc`. Migration run by Brad 2026-11-22 (backup `backups/2026-11-22-1659-s41.sql`): eight count kinds live, every block as expected (S42b).
-- **Next free session number: 47.**
+- **Session 49** — every wine search that names no one bottle (a place, grape, style, mood or style chip) runs on the wine engine and lands on the wine cards — 2026-12-28 — branch `auto/s49-wine-in-your-words` (holds Sessions 47–48 too).
+- **Session 48** — the TV-lane check, wine's short sets, category words ("books about…"), synopsis-only movie and show cards, a code review — 2026-12-24 — branch `auto/s48-tv-wine-review` (holds Session 47 too).
+- **Session 47** — a short wine set is topped up once; a foreign edition's cover gives way to an English one — 2026-12-24 — branch `auto/s47-wine-five-covers`.
+- **Next free session number: 50.**
 
 ## Production
-- `origin/release/v2` is at `b8eb4e9` (PR #142, 2026-12-24): Sessions 1–44 are live. Sessions 45–46 are waiting (PR #143).
+- `origin/release/v2` is at `3efa6ae` (PR #146, 2026-12-24): Sessions 1–46 are live. 47 (#144), 48 (#145) and 49 are waiting.
 
 ## Models (as `/api/health` reports, 2026-11-10)
 - Opus 5.5: shelf.
@@ -24,8 +22,8 @@ One page. Read it at the top of every session, before the session log; update it
 ## What the app does today
 1. **Home:** centered logo, ⋯ menu (with Add to Home Screen in a browser), four list tiles (Favorites, Watched — "Read" in Books, Recent, Saved), a search box with Go, genre and vibe chip rows, one split Say it / Snap it square with a rotating nudge (or, once, "Put Rekomendr on your home screen"). Fits one screen.
 2. **Lists:** Favorites (starred go-tos), Watched, Recent, Saved; a hint line on each and a › on every row; tapping a title opens its card and starts More like this.
-3. **Search types:** typed words, spoken words, chips (genre + vibe), a typed or spoken title, and snaps (a bottle, a poster, a TV screen, a product). Movies, TV, Books and Wine.
-4. **Wine shelf:** snap a shelf → "This shelf · most popular" top card with its own line, five picks with taste bars and price bands, a This shelf list to compare against.
+3. **Search types:** typed words, spoken words, chips (genre + vibe), a typed or spoken title, and snaps (a bottle, a poster, a TV screen, a product). Movies, TV, Books and Wine. Words that name a category move the bar to it (S48).
+4. **Wine in words (S49):** "Meursault", "something bold for steak" or a style chip → the words on top, five wine cards one at a time, price chips, Compare to unchecked. A price in the words is a guarantee. **Wine shelf:** snap a shelf → "This shelf · most popular" top card with its own line, five picks with taste bars and price bands, a This shelf list to compare against.
 5. **Compare to (§2.14):** one "Compare to [Reference] ☐/☑" row above the picks, "+" for up to three references; descriptions always stand alone and comparison lives only in the "vs." line (and wine's orange ring). Off by default, except wine with a typed or snapped bottle.
 6. **Recent:** every search with its five picks, on the device only; reopening makes no request; opened picks get a blue dot.
 7. **Share cards:** every card can be shared as a permanent link (`/a/<id>`, §2.13) with an image preview. The page has "5 more like this" (S46; was Open Rekomendr; opens the card in the app as a More like this set, "From [Name]") and Get the app (the home-screen steps).
@@ -41,14 +39,17 @@ One page. Read it at the top of every session, before the session log; update it
 - Test rows cleaned 2026-11-10 (Session 39): 3,484 rows deleted across 11 tables, backup `backups/2026-11-10-1221-s39.sql`; 0 test-pattern rows left.
 - Real-device counts before 2026-11-10 are overstated: early browser tests (S2 chain, 2026-10-11) used real-format ids and cannot be separated.
 
-## Open items (Sessions 45–46)
+## Open items (Session 48's review)
+- `next` 14 gets no more security fixes (they start at 15.5): upgrade in its own PR. The image resizer, the worst of it, is off (S48).
+- `/api/openai` takes the prompt from the browser: with a made-up device id anyone could spend the AI credit, 300 calls a day per id. Building prompts on the server is the fix; a monthly limit in the Anthropic console is the backstop.
+- Dead code for Build 5: `/api/vision`, `app_backup*`, `test-supabase.*`, `public/index.html`, the old React pages and nine unused components, `react-router-dom`.
+- S49: the first search screen's Wine code in `ResultsV4` and the engine only serves sets reopened from Recent; Build 5 can drop it. A regex built from a template string that holds only constants breaks in the production minifier: write regex literals.
+
+## Open items (Sessions 45–47)
 - A snapped book cover still gets the photo read's short text; typed and tapped books have the Books voice (S46).
-- Needs one live check on the preview: "books about the sea" on the Books bar should show its first card well before the fifth. The real time to the first card isn't measured yet.
+- `pw-s31`, `pw-s32`, `pw-s33` read TMDb live and haven't run since S43.
 - Movies/TV throw the AI's write-up away for TMDb's synopsis; asking only for titles there would be faster still. A prompt change: Brad's call, after a side-by-side.
 - "Time to results" for More like this and snaps read about 0 s before Session 45 and will look slower after it; that's the timing being fixed.
-
-## Open items (Session 44)
-- Needs one live check on the preview (the build ran without keys): type Moby Dick, a misspelling, "books about the sea", and a series name on the Books bar; run `pw-s31`, `pw-s32`, `pw-s33` there (they read TMDb live).
 
 ## Open items (Sessions 41–42)
 - S41 migration done (S42b). The iOS 27 Safari steps are verified against Apple's guide, not on a real iPhone.
@@ -57,7 +58,6 @@ One page. Read it at the top of every session, before the session log; update it
 
 ## Open items (Session 40)
 - House devices (confirmed by Brad 2026-11-10): `anon_89c…` Brad, `anon_3f5…` Katrina, `anon_4fe…` an older house id.
-- The `search` count (origin, category, lane, picks, ms) was approved by Brad as built on 2026-11-10.
 - "Gave up" is a server proxy: a backfill that lands after 90 s. A function killed before it finishes is not counted.
 - Voice searches are timed from the parsed mood, not from the moment the person spoke.
 

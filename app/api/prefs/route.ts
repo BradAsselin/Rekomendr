@@ -20,6 +20,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { runEnvCheck } from "../../../src/lib/envCheck";
 import { logDbError } from "../../../src/lib/dbError";
+import { loadWineDislikes } from "../../../src/lib/wineDislikes";
 
 export const runtime = "nodejs";
 
@@ -96,12 +97,12 @@ const EMPTY_PREFS = {
 // The read window. Was 100. The 'watched' rows S1 adds land in the SAME
 // window as likes and dislikes, so at 100 a heavy user's oldest
 // exclusions would start falling out of the drop-set that charter §2.12
-// calls a guarantee — and a guarantee that truncates is not one. 300
-// keeps the response small (titles, years, timestamps) while giving the
-// new signal type room to grow. The prompt's avoid-list cap (100, in
+// calls a guarantee — and a guarantee that truncates is not one. S48: 300
+// was close to that line for a daily user (every like, save, dislike and
+// watched in a category counts), so 1000. The prompt's avoid-list cap (100, in
 // buildAIPrompt) is unchanged: that one is pressure, and it is supposed
 // to be bounded.
-const READ_LIMIT = 300;
+const READ_LIMIT = 1000;
 
 const LIKE_ACTIONS = new Set(["like", "save", "more_like_this"]);
 
@@ -124,13 +125,17 @@ export async function POST(req: Request): Promise<Response> {
     return Response.json(EMPTY_PREFS, { status: 200 });
   }
 
-  const { data, error } = await server
-    .from("user_likes")
-    .select("title, action, year, created_at")
-    .eq("client_id", clientId)
-    .ilike("category", likePattern(category))
-    .order("created_at", { ascending: false })
-    .limit(READ_LIMIT);
+  const [{ data, error }, wineNos] = await Promise.all([
+    server
+      .from("user_likes")
+      .select("title, action, year, created_at")
+      .eq("client_id", clientId)
+      .ilike("category", likePattern(category))
+      .order("created_at", { ascending: false })
+      .limit(READ_LIMIT),
+    // S48 — wine's no's live in two tables (src/lib/wineDislikes.ts).
+    category.toLowerCase() === "wine" ? loadWineDislikes(server, clientId).catch(() => null) : null,
+  ]);
 
   // S22 — a failed read is not "no prefs": the same empty shape (the client
   // stays fail-soft), but ok:false + reason, and logged by name.
@@ -168,6 +173,11 @@ export async function POST(req: Request): Promise<Response> {
     } else if (row.action === "watched") {
       watched.add(row.title);
     }
+  }
+
+  if (wineNos) {
+    disliked.clear();
+    for (const name of wineNos) disliked.add(name);
   }
 
   // THE SHORTLIST: liked, and not since watched, and not since disliked.

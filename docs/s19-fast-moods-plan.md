@@ -87,6 +87,8 @@ The Office's own recommendations web is weak (Less than Perfect, Archie Bunker's
 
 ## Part B — typed titles with subtitles
 
+> Superseded in part by Session 48 (2026-12-24): the plain name now beats its sequels and spin-offs, so Spider-Man, Mission Impossible and Star Wars open the film instead of a search. The rule is in `src/lib/tmdbMedia.ts`.
+
 `resolveTypedTitleChecked` (`src/lib/tmdbMedia.ts`): when the typed text has head matches, the exact rule stops being the only one.
 - A **head match** is a TMDb title (or original title) whose text before a spaced dash or a colon equals the typed text after normalization, at any separator ("Mission: Impossible - Fallout" heads to both "Mission" and "Mission: Impossible"). It gets the same 25-vote floor, year rule and lane weight.
 - The best exact match and every head match compete by the existing score. The winner must lead the runner-up by **1.25×**; otherwise there's no title and the search runs.

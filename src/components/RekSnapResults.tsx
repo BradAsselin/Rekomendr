@@ -63,6 +63,7 @@ import {
   type WineRekInfo,
   type WineScene,
 } from "../lib/wineShelf";
+import type { WineAsk } from "../lib/wineAsk";
 import {
   getWineFavorite,
   noteWineRejected,
@@ -147,6 +148,9 @@ export type SnapResult = {
     anchorPick?: { name: string; shelfIndex: number | null; by: string; reason?: string | null; visionName?: string } | null;
     reference?: WineReference | null;
     autoRef?: boolean;
+    // S49 — wine asked for in words that name no bottle: no anchor card, a
+    // header with the words, and every re-run answers the same words.
+    ask?: WineAsk;
   };
 };
 
@@ -181,7 +185,8 @@ type Props = {
   // lands it fills Similar in place (no reset — a Save or Share tapped
   // on the anchor meanwhile stands).
   reksPending?: boolean;
-  lateReks?: { reks: SnapRek[]; notice?: string } | null;
+  // S49 — `grows`: a set still being written; each new pick joins the list.
+  lateReks?: { reks: SnapRek[]; notice?: string; grows?: boolean } | null;
   // S8c — a haul was saved (the page refreshes the Bought list).
   onHaulSaved?: () => void;
   // S13b — early paint: the bottles a shelf snap read, while the picks
@@ -332,6 +337,8 @@ const RekSnapResults: React.FC<Props> = ({
   const [openRek, setOpenRek] = useState<string | null>(null);
   const [watchOpen, setWatchOpen] = useState(false);
   const [lateNotice, setLateNotice] = useState<string | null>(null);
+  // S49 — the list a growing set belongs to.
+  const growEpochRef = useRef(0);
 
   // Anchor long tier — lazy-loaded on first "Show details" tap, then cached
   // for the life of the snap (re-toggles are local, no re-fetch).
@@ -558,8 +565,10 @@ const RekSnapResults: React.FC<Props> = ({
       setOpenRek(null);
       setWatchOpen(false);
       setLateNotice(null);
-      setPriceChip(null);
-      priceChipRef.current = null;
+      // S49 — a price in the words ("under $20") lights its chip.
+      priceChipRef.current = result.wine?.ask ? result.wine.band?.chip ?? null : null;
+      setPriceChip(priceChipRef.current);
+      growEpochRef.current = listEpochRef.current.similar;
       setHaulOpen(result.wine?.scene === "haul");
       // S18b — a new anchor: its own facts, marks and toast.
       // S36 — a set reopened from Recent brings the facts it had.
@@ -610,8 +619,10 @@ const RekSnapResults: React.FC<Props> = ({
       tasteSeenRef.current = new Map();
       // S8b — the visit remembers every wine it showed (no repeats).
       if (!health && isWineCategory(result.detected_item.category)) {
+        // S49 — never the words of an ask: "Meursault" as a shown wine
+        // would rule out every Meursault for the visit.
         noteWineShown(
-          [result.detected_item.name, ...result.results.similar.map((r) => r.name)],
+          [...(result.wine?.ask ? [] : [result.detected_item.name]), ...result.results.similar.map((r) => r.name)],
           result.detected_item.name
         );
       }
@@ -622,6 +633,21 @@ const RekSnapResults: React.FC<Props> = ({
   // an empty list: if the user already re-rolled the anchor, theirs wins.
   useEffect(() => {
     if (!lateReks || !resultRef.current) return;
+    // S49 — a wine ask's picks join one by one, and only while the list is
+    // still theirs (a price chip or More like this starts another list).
+    if (lateReks.grows) {
+      if (growEpochRef.current !== listEpochRef.current.similar) return;
+      const fresh = lateReks.reks.filter((r) => !everShownRef.current.has(r.name));
+      if (fresh.length) {
+        fresh.forEach((r) => everShownRef.current.add(r.name));
+        noteWineShown(fresh.map((r) => r.name), resultRef.current.detected_item.name);
+        setLists((prev) =>
+          prev ? { ...prev, similar: [...prev.similar, ...fresh].slice(0, 5).map((r, i) => ({ ...r, rank: i + 1 })) } : prev
+        );
+      }
+      setLateNotice(lateReks.reks.length === 0 ? lateReks.notice ?? null : null);
+      return;
+    }
     const current = listsRef.current;
     if (current && current.similar.length > 0) return;
     setLists((prev) => (prev ? { ...prev, similar: lateReks.reks } : prev));
@@ -769,14 +795,19 @@ const RekSnapResults: React.FC<Props> = ({
   // as read, the anchor's settled price, the chip, and the visit's memory.
   const winePayload = (forResult: SnapResult, extra: Record<string, unknown>) => {
     const visit = wineVisit();
+    const ask = forResult.wine?.ask;
     return {
-      detectedItem: forResult.detected_item,
-      token: forResult.detected_item_token,
+      ...(ask
+        ? { ask }
+        : {
+            detectedItem: forResult.detected_item,
+            token: forResult.detected_item_token,
+            shelf: forResult.wine?.shelf ?? [],
+            shelfSnap: !!forResult.wine?.shelfSnap,
+            anchorPrice: forResult.wine?.anchor?.price ?? null,
+            anchorPriceSource: forResult.wine?.anchor?.priceSource ?? null,
+          }),
       clientId: getAnonymousClientId(),
-      shelf: forResult.wine?.shelf ?? [],
-      shelfSnap: !!forResult.wine?.shelfSnap,
-      anchorPrice: forResult.wine?.anchor?.price ?? null,
-      anchorPriceSource: forResult.wine?.anchor?.priceSource ?? null,
       chip: priceChipRef.current,
       seen: Array.from(new Set([...visit.seen, ...buildExcludeNames()])),
       rejected: Array.from(new Set([...visit.rejected, ...dismissedNamesRef.current])),
@@ -790,6 +821,9 @@ const RekSnapResults: React.FC<Props> = ({
       ...extra,
     };
   };
+
+  // S49 — which of the server's two wine branches answers this result.
+  const wineBranch = (forResult: SnapResult) => (forResult.wine?.ask ? "wineAsk" : "wine");
 
   const switchMode = (mode: SnapMode) => {
     if (!result || mode === activeMode) return;
@@ -1203,7 +1237,7 @@ const RekSnapResults: React.FC<Props> = ({
           // the remaining shelf first, in the price band, never a repeat.
           wineList(forResult, mode)
             ? {
-                wine: winePayload(forResult, {
+                [wineBranch(forResult)]: winePayload(forResult, {
                   kind: "backfill",
                   seen: Array.from(
                     new Set([...wineVisit().seen, ...buildExcludeNames(), ...excludeNames])
@@ -1443,7 +1477,7 @@ const RekSnapResults: React.FC<Props> = ({
       const res = await fetch("/api/reksnap", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ [branch]: payload }),
+        body: JSON.stringify({ [branch === "wine" ? wineBranch(forResult) : branch]: payload }),
       });
       // A named service failure (out of credit, key refused, …) carries
       // honest plain-voice copy from the route; it replaces the Reks Ray
@@ -2345,6 +2379,9 @@ const RekSnapResults: React.FC<Props> = ({
   // The shelf's top card (board W1/W3) replaces the anchor card on a shelf
   // snap; the compare row sits over the five on any wine Similar list.
   const shelfTop = !!wineMeta?.shelfSnap && wineMeta.scene !== "haul";
+  // S49 — an ask has no bottle on top: the words stand there, as on a
+  // Movies search, and a Compare to bottle takes the shelf's amber card.
+  const askTop = wineMeta?.ask ?? null;
   const wineCompareOn = !!wineMeta && wineMeta.scene !== "haul" && activeMode === "similar";
   const clearAllLabel = reference ? `vs. ${shortWineName(reference.name)} ×` : undefined;
 
@@ -2435,7 +2472,15 @@ const RekSnapResults: React.FC<Props> = ({
       {/* Detected item — no label: top position and the accent treatment
           (blue edge bar + tint) carry the anchor's identity. */}
       <div className="w-full max-w-xl">
-        {shelfTop && anchorIsWine ? (
+        {askTop && (
+          <div
+            data-testid="results-header"
+            className={`truncate text-[13px] font-medium text-gray-300 sm:text-gray-600 ${reference ? "mb-2" : ""}`}
+          >
+            {askTop.label}
+          </div>
+        )}
+        {(shelfTop || askTop) && anchorIsWine ? (
           reference ? (
             <WineTopCard
               label={reference.from === "shelf" ? "Comparing to · from this shelf" : "Comparing to"}
@@ -2453,7 +2498,7 @@ const RekSnapResults: React.FC<Props> = ({
               onClear={() => applyWineRefs([])}
               clearLabel={clearAllLabel}
             />
-          ) : (
+          ) : askTop ? null : (
             <WineTopCard
               label="This shelf · most popular"
               name={result.detected_item.name}
@@ -2490,8 +2535,11 @@ const RekSnapResults: React.FC<Props> = ({
           /* Media titles link out — same anchorIsMedia gate as the media
              verbs; expand stays reachable via "Show details". */
           titleHref={titleLinkFor(result.detected_item.name)}
-          long={anchorIsHealthMedical ? undefined : anchorLong ?? undefined}
-          expandable={!anchorIsHealthMedical}
+          /* S48 (Brad, 2026-12-24) — a movie or show has its whole synopsis
+             on the card already; the second paragraph behind "Show details"
+             was the old style of writing, so it's gone here. */
+          long={anchorIsHealthMedical || anchorIsMedia ? undefined : anchorLong ?? undefined}
+          expandable={!anchorIsHealthMedical && !anchorIsMedia}
           markerLine={anchorIsHealthMedical ? HEALTH_ANCHOR_LINE : undefined}
           /* S3.0 — the "where can I watch it?" answer, visible collapsed:
              one quiet line, one tap target (§2.6), opening the direct
@@ -2641,7 +2689,7 @@ const RekSnapResults: React.FC<Props> = ({
 
         {/* S9 — the shelf shot, one tap from the anchor. Opens the same
             camera as Snap another; the anchor stays where it is. */}
-        {anchorIsWine && !limitReached && wineMeta?.scene !== "haul" && !shelfTop && (
+        {anchorIsWine && !limitReached && wineMeta?.scene !== "haul" && !shelfTop && !askTop && (
           <div className="mt-3 flex justify-center">
             <button
               type="button"
@@ -2850,7 +2898,7 @@ const RekSnapResults: React.FC<Props> = ({
                 </button>
               ))}
             </div>
-            {!priceChip && wineBand && (
+            {!priceChip && wineBand && !askTop && (
               <div className="mt-1 px-1 text-[12px] text-gray-300 sm:text-gray-600">
                 Near the price of this bottle: ${wineBand.min}–${wineBand.max}
               </div>
@@ -3008,11 +3056,16 @@ const RekSnapResults: React.FC<Props> = ({
               Renders only on the chaining mode's list, so pill flips
               mid-chain still show the other lists intact. */}
           {(chainingMode === activeMode ||
-            (reksPending && (lists?.[activeMode] ?? []).length === 0)) && (
+            (reksPending && !lateReks?.grows && (lists?.[activeMode] ?? []).length === 0)) && (
             <RekSkeleton label="Reks Ray™ is finding your reks…" count={5} />
           )}
           {/* One inline pulse per in-flight backfill for the visible mode —
               same single-slot swap pattern as the search lane. */}
+          {/* S49 — the rest of a set that is still being written. */}
+          {!!lateReks?.grows &&
+            reksPending &&
+            growEpochRef.current === listEpochRef.current.similar &&
+            Array.from({ length: Math.max(0, 5 - lateReks.reks.length) }).map((_, i) => <RekSkeletonCard key={`coming-${i}`} />)}
           {Array.from({ length: pending[activeMode] }).map((_, i) => (
             <RekSkeletonCard key={`backfill-${i}`} />
           ))}
@@ -3021,7 +3074,7 @@ const RekSnapResults: React.FC<Props> = ({
 
       {after && <div className="mt-4 w-full max-w-xl">{after}</div>}
 
-      {!limitReached && (
+      {!limitReached && !askTop && (
         <button
           onClick={() => onSnapAgain?.()}
           className="mt-6 px-4 py-2 rounded-xl text-sm border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 flex items-center gap-1.5"

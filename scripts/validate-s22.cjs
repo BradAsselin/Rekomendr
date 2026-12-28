@@ -64,7 +64,8 @@ check("gotos + wine failure() go through logDbError",
 console.log("— reads that answered empty with no log now log");
 const rek = read("app/api/reksnap/route.ts");
 check("reksnap prior-dislikes read logs its error", /logDbError\("reksnap prior dislikes read", error\)/.test(rek), true);
-check("reksnap wine-dislikes read logs its error", /logDbError\("reksnap wine dislikes read", error\)/.test(rek), true);
+// S48 — the read moved to src/lib/wineDislikes.ts and covers both tables.
+check("both wine-dislikes reads log their errors", /logDbError\("wine dislikes read \(snap\)", snap\.error\)/.test(read("src/lib/wineDislikes.ts")) && /logDbError\("wine dislikes read \(chips\)", chips\.error\)/.test(read("src/lib/wineDislikes.ts")), true);
 check("no `if (error || !Array.isArray(data)) return` left in reksnap", /if \(error \|\| !Array\.isArray\(data\)\) return/.test(rek), false);
 check("save: the long-tier enrich update is checked", /if \(enriched\.error\) logDbError/.test(read("app/api/save/route.ts")), true);
 check("prefs: a failed read answers ok:false + reason", /\{ \.\.\.EMPTY_PREFS, ok: false, reason \}/.test(read("app/api/prefs/route.ts")), true);

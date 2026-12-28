@@ -40,6 +40,7 @@ import {
   type SnapshotRow,
 } from "../../../src/lib/anchorSnapshots";
 import { completeLongIfMissing } from "../../../src/lib/anchorCompletion";
+import { MEDIA_CATEGORIES } from "../../../src/lib/categoryGates";
 
 export const runtime = "nodejs";
 
@@ -134,8 +135,11 @@ export async function POST(req: Request): Promise<Response> {
     // reopen will be the second trigger).
     if (!row.shared_at) return refuse(action, "not_shared", { id });
     const outcome = await completeLongIfMissing(store, row);
-    return Response.json({ ok: outcome === "completed" || outcome === "already_rich", outcome });
+    return Response.json({ ok: outcome === "completed" || outcome === "already_rich" || outcome === "synopsis_only", outcome });
   }
+
+  // S48 — a movie or show card is complete as it is (anchorCompletion.ts).
+  const needsCompletion = !row.long_description && !MEDIA_CATEGORIES.has(row.item_category.trim().toLowerCase());
 
   // S4 — "from Katrina": the sender's name (client_profiles, already
   // moderated when it was set) rides on the card. Read at every share tap,
@@ -155,7 +159,7 @@ export async function POST(req: Request): Promise<Response> {
     return Response.json({
       ok: true,
       id,
-      needsCompletion: !row.long_description,
+      needsCompletion,
     });
   }
 
@@ -213,8 +217,8 @@ export async function POST(req: Request): Promise<Response> {
 
   console.info("[share] flipped", {
     id,
-    needsCompletion: !row.long_description,
+    needsCompletion,
     named: !!senderName,
   });
-  return Response.json({ ok: true, id, needsCompletion: !row.long_description });
+  return Response.json({ ok: true, id, needsCompletion });
 }
