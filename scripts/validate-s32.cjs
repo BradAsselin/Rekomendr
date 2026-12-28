@@ -185,7 +185,7 @@ const lineDiff = (a, b) => {
     alone.system.includes("BAN category-membership filler"),
     alone.system.includes("THE LINE — core rule"),
   ], [true, true, true, true, true]);
-  check("a Books pursuit with the flag is standalone too", [bookAlone.system.includes(OVERRIDE), bookAlone.system.includes(S3_NEW)], [false, true]);
+  check("a Books pursuit with the flag is standalone too", [bookAlone.system.includes(OVERRIDE), bookAlone.system.includes(S3_OLD), bookAlone.system.includes("each one stands on its own: it never mentions the detected item")], [false, false, true]); // S51: in the Books cards' own voice
   check("uses-mode ignores the flag (byte-identical to its own base)", uses.system, usesBase.system);
   check("a non-title pursuit (scotch) ignores the flag — byte-identical", scotchFlag.system, scotchBase.system);
 

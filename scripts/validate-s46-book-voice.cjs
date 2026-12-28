@@ -60,12 +60,11 @@ const { POST } = require(path.join(OUT, "app/api/reksnap/route.js"));
     const missing = voice[k].split("\n").filter((l) => !prompt.includes(l));
     check(`${k}: every line is the search lane's own`, missing, []);
   }
-  // …and the other way: a rule added to the search lane's no-comparison
-  // branch has to come here too.
-  const slice = (a, b) => { const i = prompt.indexOf(a); return prompt.slice(i, prompt.indexOf(b, i)); };
-  const close = slice("- Sentence 3 — THE SIMULATION CLOSE", "`\n}\n- For Wine");
-  check("the search lane's close rules are all here", close.split("\n").filter((l) => l.trim() && !voice.SHORT_RULES.includes(l)), []);
-  check("nothing in either prompt compares or names an axis", [voice.BOOK_SHORT_PROMPT, voice.BOOK_LONG_PROMPT].map((p) => /primary-axis|NAMED close neighbors|seed title|\$\{/.test(p)), [false, false]);
+  // S51 — the close has one copy, which both prompts read.
+  const { bookCloseRules, bookEntryFor } = require(path.join(OUT, "src/lib/bookClose.js"));
+  const shortPrompt = voice.bookShortPrompt("Moby-Dick");
+  check("the close rules come from one place", [prompt.includes("bookCloseRules(count, closeFrom)"), shortPrompt.includes(bookCloseRules(1, bookEntryFor("Moby-Dick")))], [true, true]);
+  check("nothing in either prompt compares or names an axis", [shortPrompt, voice.BOOK_LONG_PROMPT].map((p) => /primary-axis|NAMED close neighbors|seed title|\$\{/.test(p)), [false, false]);
 
   say("\n2. Show details");
   const ask = async (name, category) => {

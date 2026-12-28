@@ -238,7 +238,7 @@ const check = (label, actual, expected) => {
               produced.map((t) => ({
                 title: t.title,
                 year: t.year,
-                short: "A. B. C.",
+                short: "A clerk. A box. A hat.",
                 long: "One. Two. Three.",
                 genre: "Drama",
               }))

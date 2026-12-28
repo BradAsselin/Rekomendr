@@ -1004,3 +1004,43 @@ New `validate-s50-wine-cards-books` 33/33 and `pw-s50-wine-books` 26/26; every s
 No env, SQL or migration changes. Sessions 47–49 went live the same afternoon (PR #148).
 
 **§0 check: consistent.** One card to learn, a save that stays saved, and a book that is the book.
+
+## Session 51 — Book endings stop repeating — 2026-12-28 — branch auto/s51-book-endings (cloud session)
+
+**Brief (Brad, in chat):** "Yes change the book writing instructions we worked on tuning that out of the other lanes." (VOICE, his OK given; he merges.)
+
+### COUNTED FIRST (live app, real AI)
+| | Before | After |
+|---|---|---|
+| Closes opening "You'll…" (typed books, searches) | 18 of 30 | 0 of 46 |
+| "catch yourself" / "find yourself" anywhere (same) | 12 of 30 | 0 of 46 |
+| "Slow and cold, with…" (the five under a typed book) | 14 of 15 | 0 of 20 |
+
+### WHY IT HAPPENED
+- The rule said no two closes alike, but its own model blurb closed on "You'll catch yourself". The July rule holds: examples outrank rules.
+- A typed book is one card: it had no set to differ from, so it took the favorite every time.
+- The five under a typed book, a card's More like this and a replacement were still in the photo lane's voice, whose third sentence is a tone line.
+
+### THE CHANGE
+- `src/lib/bookClose.ts`, one copy, read by every writer of a book's short text. Still the simulation close (inside the reading). Five ways in: a moment, a changed ordinary thing, the pace, the clock or house, the argument it starts. Each card is given its own, by its place in the set or by its title when it stands alone; a lone card's prompt holds only that one.
+- The five under a typed book, More like this and × replacements now use the Books voice (`bookSetVoice`).
+- **Two guarantees:** a sentence carrying six words in a row of our own examples comes off the card; a stub ("Placeholder.", "Skip.") is no card.
+- Movies, TV and Wine prompts are byte-for-byte unchanged. Sentences 1 and 2, the banned list and Show details are too.
+
+### TRIED AND THROWN OUT (each run on the real AI, 20 to 76 closes)
+1. The book as the subject of the sentence: varied, but it told ABOUT the book ("The book is narrated in…"), against the Prime Rule.
+2. Loose examples: "for about a week" in three of four, "Two people can finish it the same weekend…" in ten of 76, three examples copied whole in 36.
+3. "The reader winces…" four times in one set, once "You" stopped opening the line: one clause fixed it.
+4. What worked: each example tied to its own made-up novel. Copied whole: none in 76; half of one in the next 36, hence the guarantee.
+
+### FOUND, NOT FIXED
+- **Books can be invented.** Nothing checks a searched book is real, as TMDb does for films. "a heist story" gave "Ocean's Eleven Style: The Score" on the live app, and others like it on each run; one more turned up in "something funny". Open Library now gives a reliable yes or no (S50), at 2–7 s a book.
+- A book snapped from its cover, and its first five, still come from the photo read's voice.
+
+### TESTS
+New `validate-s51-book-endings` 21/21; every suite, tsc, lint and build pass, with the five Books browser suites. The built app's search prompt was compared with the measured one: identical. Pins moved on purpose: s15, s16b, s31, s32, s33, s42, s45, s46, s50. About 200 test calls went to the live AI under `anon_agent_s51_voice`.
+
+### PROMOTION
+No env, SQL or migration changes. Session 50 (#149) is on main and not promoted; the two can go together.
+
+**§0 check: consistent.** Five cards that each say their own thing are easier to choose between.
