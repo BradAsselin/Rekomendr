@@ -254,6 +254,10 @@ function baseSpec(kind: MediaKind, lane: string | null, refiner: Refiner): PoolS
     if (g === 10762 && genres.includes(10751)) continue;
     without.push(g);
   }
+  // S48 (the TV-lane check) — telenovelas stay out of TV: Rebelde led
+  // Comedy and Sin senos no hay paraíso turned up in Mystery, on vote
+  // counts from viewers elsewhere.
+  if (kind === "tv") without.push(10766);
   const tone = refiner?.kind === "tone" ? toneOf(refiner.vibe) : null;
   const withoutK: number[] = [];
   let allOf: number[] = [];

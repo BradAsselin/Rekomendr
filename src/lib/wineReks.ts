@@ -21,12 +21,15 @@ if (typeof window !== "undefined") {
   throw new Error("wineReks.ts was imported in a browser bundle.");
 }
 import { jsonText, llmCall } from "./llm";
+import { ItemReader } from "./itemStream";
 import { parseWithRetry } from "./parseRetry";
+import type { WineAsk } from "./wineAsk";
 import {
   bandText,
   cleanShelfRead,
   formatPrice,
   needsReferenceTaste,
+  oncePerProducer,
   type PriceBand,
   type RawWineRek,
   type ShelfBottle,
@@ -153,7 +156,9 @@ export type WineGenContext = {
 
 // The pressure tier is capped (§2.12); the response site holds the rest.
 const PROMPT_SEEN_CAP = 120;
-const PROMPT_DISLIKED_CAP = 60;
+const PROMPT_DISLIKED_CAP = 120;
+// S48 — above this, a wine isn't one a grocery store carries.
+const EVERYDAY_MAX = 40;
 
 export function buildWineReksPrompt(voice: string, ctx: WineGenContext): string {
   const lines: string[] = [];
@@ -175,6 +180,14 @@ export function buildWineReksPrompt(voice: string, ctx: WineGenContext): string 
     lines.push(
       "- Favor widely distributed labels that a typical US grocery or big-box store (Kroger, Safeway, Target, Costco, Total Wine) stocks over rare, allocated or winery-only bottles."
     );
+    // S48 (Brad, 2026-12-24: Caymus kept coming up short) — the store rule
+    // sent a $90 bottle's picks to the grocery aisle, and the price range
+    // then threw them out. The range decides; the store follows it.
+    if (!ctx.band || ctx.band.max > EVERYDAY_MAX) {
+      lines.push(
+        `- The PRICE range below comes first. When it sits above everyday bottles (about $${EVERYDAY_MAX} and up), pick well-known labels that really sell at that price in a good US wine shop, Total Wine or Costco — never a grocery label priced up to fit.`
+      );
+    }
   }
   lines.push(
     "- Name every pick as producer + wine, the way its label reads (\"Josh Cellars Cabernet Sauvignon\") — never a bare grape, region or style.",
@@ -265,7 +278,7 @@ export function buildWineReksUser(ctx: WineGenContext): string {
   if (ctx.kept.length) lines.push(`KEPT (the user liked or saved these): ${ctx.kept.join(", ")}`);
   lines.push(
     `NEVER REPEAT: ${ctx.seen.slice(-PROMPT_SEEN_CAP).join(", ") || "(none)"}`,
-    `DISLIKED: ${ctx.disliked.slice(0, PROMPT_DISLIKED_CAP).join(", ") || "(none)"}`
+    `DISLIKED: ${oncePerProducer(ctx.disliked).slice(0, PROMPT_DISLIKED_CAP).join(", ") || "(none)"}`
   );
   return lines.join("\n");
 }
@@ -294,4 +307,166 @@ export async function generateWineReks(
     goTo: parsed?.go_to ?? null,
     reks: Array.isArray(parsed?.reks) ? parsed.reks : [],
   };
+}
+
+// ---------------------------------------------------------------------------
+// S49 — THE ASK: wine wanted in words that name no bottle (wineAsk.ts). Same
+// voice, same fields, same guarantees at the response site; what differs is
+// the task: the picks ARE what was asked for, and nothing is measured.
+// ---------------------------------------------------------------------------
+export type WineAskContext = {
+  kind: WineGenKind;
+  count: number;
+  ask: WineAsk;
+  band: PriceBand | null;
+  seen: string[];
+  disliked: string[];
+  favorite: WineFavorite | null;
+  chained: { name: string; description?: string } | null;
+  kept: string[];
+};
+
+export function buildWineAskPrompt(voice: string, ctx: WineAskContext): string {
+  const lines: string[] = [];
+  lines.push(
+    `You are a taste-aware wine recommendation engine. The user asked for wine in their own words — THE ASK below. Recommend exactly ${ctx.count} wines.`,
+    "",
+    "WHAT FITS THE ASK:",
+    "- A place, grape or style named in THE ASK is literal: every pick comes from that place, is made from that grape, or is that style.",
+    "- A meal, a mood or an occasion is open: pick the wines that suit it, clearly different from each other in grape and place.",
+    "- Best fit first. No two picks from the same producer.",
+    ...(ctx.band
+      ? ["- When that place, grape or style doesn't sell inside the price range, pick the closest-tasting wines that do."]
+      : []),
+    "",
+    "WHERE THE PICKS COME FROM:",
+    "- Producers a person can really find in the US: labels a grocery store, Total Wine, Costco or a good wine shop carries, over rare, allocated, cult or winery-only bottles.",
+    "- Name every pick as producer + wine, the way its label reads (\"Josh Cellars Cabernet Sauvignon\") — never a bare grape, region or style, and no vintage.",
+    ""
+  );
+  lines.push(
+    ctx.band
+      ? `PRICE: every pick's US retail price must sit inside ${bandText(ctx.band)}, whatever price THE ASK names. price_usd = its typical US retail.`
+      : "PRICE: stay with what people normally pay for this kind of wine, the accessible end of it first, never a collector's bottle. price_usd = its typical US retail.",
+    "",
+    "TASTE POSITION — approximate, for every pick: dry_sweet from 1 (bone dry) to 5 (sweet); light_bold from 1 (light-bodied) to 5 (full and bold).",
+    ""
+  );
+  if (ctx.favorite) {
+    lines.push(
+      `THE USER'S GO-TO WINE is ${ctx.favorite.name}. For every pick, write vs_favorite: how the pick compares to the go-to, as two to four short comparative phrases — lowercase, comma-separated, no name, not a sentence. Shape: "drier, less vanilla, similar body".`,
+      ""
+    );
+  }
+  const askGoTo = needsReferenceTaste(ctx.favorite, "");
+  if (askGoTo) {
+    lines.push(
+      `Also return go_to, FIRST, before "reks": { "dry_sweet": number, "light_bold": number } — the go-to wine's own approximate taste position on the same two scales.`,
+      ""
+    );
+  }
+  if (ctx.kind === "steer" && ctx.chained) {
+    lines.push(
+      `DIRECTION: the user tapped "+ More like this" on ${ctx.chained.name}. THE ASK is where they started; ${ctx.chained.name} is where they walked. Recommend wines like ${ctx.chained.name}, even where that leaves THE ASK's place or grape.`,
+      ""
+    );
+  }
+  if (ctx.kind === "backfill") {
+    lines.push(
+      "The user dismissed a pick. These are replacements: same ask, same rules — and lean away from what the DISLIKED wines share.",
+      ""
+    );
+  }
+  lines.push(
+    "There is no snapped or detected item here. Where the rules below say \"the detected item\", read \"wine\".",
+    voice,
+    ""
+  );
+  lines.push(
+    "Hard rules:",
+    "- Every pick is a wine.",
+    "- NEVER recommend " + (ctx.favorite ? "the go-to wine, or " : "") + "any wine in NEVER REPEAT.",
+    "- NEVER recommend a wine from any producer in DISLIKED; lean away from what those wines share.",
+    "- Every pick is a distinct wine; no two picks share a name.",
+    "Each pick carries its own category (a short lowercase label, e.g. wine).",
+    `Return JSON only: { ${askGoTo ? '"go_to": { "dry_sweet": number, "light_bold": number }, ' : ""}"reks": [ { "name": string, "description": string, "category": string, "price_usd": number, "dry_sweet": number, "light_bold": number${
+      ctx.favorite ? ', "vs_favorite": string' : ""
+    } } ] } — exactly ${ctx.count} reks.`
+  );
+  return lines.join("\n");
+}
+
+export function buildWineAskUser(ctx: WineAskContext): string {
+  const lines: string[] = [`THE ASK: ${ctx.ask.text || ctx.ask.style || "Surprise me"}`];
+  if (ctx.ask.text && ctx.ask.style) lines.push(`Also picked: ${ctx.ask.style}`);
+  if (ctx.favorite) {
+    lines.push(`GO-TO WINE: ${ctx.favorite.name}` + (ctx.favorite.description ? ` — ${ctx.favorite.description}` : ""));
+  }
+  if (ctx.kind === "steer" && ctx.chained) {
+    lines.push(
+      `DIRECTION (newest pursued pick): ${ctx.chained.name}` + (ctx.chained.description ? ` — ${ctx.chained.description}` : "")
+    );
+  }
+  if (ctx.ask.liked.length) lines.push(`LIKED BEFORE (a hint of their taste; THE ASK decides): ${ctx.ask.liked.join(", ")}`);
+  if (ctx.kept.length) lines.push(`KEPT (the user liked or saved these): ${ctx.kept.join(", ")}`);
+  lines.push(
+    `NEVER REPEAT: ${ctx.seen.slice(-PROMPT_SEEN_CAP).join(", ") || "(none)"}`,
+    `DISLIKED: ${oncePerProducer(ctx.disliked).slice(0, PROMPT_DISLIKED_CAP).join(", ") || "(none)"}`
+  );
+  return lines.join("\n");
+}
+
+// One ask of the model, read pick by pick as it is written (S45's reader).
+// `onPick` answers true once the set is full: the call stops there, so the
+// over-ask costs nothing when nothing was dropped.
+export async function streamWineAsk(
+  voice: string,
+  ctx: WineAskContext,
+  onPick: (raw: RawWineRek) => boolean,
+  signal?: AbortSignal
+): Promise<{ goTo: unknown; offered: string[] }> {
+  const stop = new AbortController();
+  const leave = () => stop.abort();
+  if (signal?.aborted) stop.abort();
+  signal?.addEventListener("abort", leave, { once: true });
+  const reader = new ItemReader();
+  const offered: string[] = [];
+  let text = "";
+  let full = false;
+  try {
+    await llmCall(
+      {
+        step: "wine",
+        temperature: 0.7,
+        maxTokens: Math.min(4000, 400 + ctx.count * 260),
+        system: buildWineAskPrompt(voice, ctx),
+        user: buildWineAskUser(ctx),
+        signal: stop.signal,
+      },
+      (t) => {
+        if (full) return;
+        text += t;
+        for (const raw of reader.push(t) as RawWineRek[]) {
+          if (typeof raw?.name === "string" && raw.name.trim()) offered.push(raw.name.trim());
+          if (onPick(raw)) {
+            full = true;
+            stop.abort();
+            return;
+          }
+        }
+      }
+    );
+  } catch (err) {
+    if (!full) throw err; // a full set ended the call itself
+  } finally {
+    signal?.removeEventListener("abort", leave);
+  }
+  let goTo: unknown = null;
+  const g = text.match(/"go_to"\s*:\s*(\{[^{}]*\})/);
+  if (g) {
+    try {
+      goTo = JSON.parse(g[1]);
+    } catch {}
+  }
+  return { goTo, offered };
 }

@@ -54,12 +54,21 @@ export function bookLookupUrls(q: BookQuery): string[] {
   const p = new URLSearchParams({ title: q.title.trim() });
   if (q.author && q.author.trim()) p.set("author", q.author.trim());
   p.set("limit", "20");
-  p.set("fields", "title,author_name,cover_i,first_publish_year,edition_count");
+  p.set("fields", "title,author_name,cover_i,first_publish_year,edition_count,cover_edition_key,editions,editions.key,editions.language");
+  p.set("lang", "en"); // which edition `editions` shows first; it leaves no book out
   urls.push(`${SEARCH}?${p.toString()}`);
   return urls;
 }
 
-type Doc = { title?: string; author_name?: string[]; cover_i?: number; first_publish_year?: number; edition_count?: number };
+type Doc = {
+  title?: string;
+  author_name?: string[];
+  cover_i?: number;
+  first_publish_year?: number;
+  edition_count?: number;
+  cover_edition_key?: string; // the edition cover_i was taken from
+  editions?: { docs?: { key?: string; language?: string[] }[] }; // the best English one, first
+};
 
 // The search's best match: same title (normalized) with a cover, nearest
 // in year when the card has one; never a different book with a cover.
@@ -103,6 +112,26 @@ async function get(url: string, init: RequestInit = {}): Promise<Response | null
   }
 }
 
+const EDITION = /^OL\d+M$/;
+
+// S47 — a book's cover_i can be any of its editions': Moby-Dick's was a
+// French comic's, however right the book itself was. When that edition
+// says it isn't in English and Open Library offers an English one with a
+// cover, that cover is used. Anything unanswered keeps cover_i.
+async function englishCover(doc: Doc): Promise<string | null> {
+  const from = doc.cover_edition_key ?? "";
+  const best = (doc.editions?.docs ?? []).find((e) => Array.isArray(e.language) && e.language.includes("eng"));
+  const key = (best?.key ?? "").replace(/^\/books\//, "");
+  if (!EDITION.test(from) || !EDITION.test(key) || key === from) return null;
+  const r = await get(`https://openlibrary.org/books/${from}.json`);
+  const data = r?.ok ? await r.json().catch(() => null) : null;
+  const langs: unknown[] = Array.isArray(data?.languages) ? data.languages.map((l: any) => l?.key) : [];
+  if (!langs.length || langs.includes("/languages/eng")) return null;
+  const url = `${COVERS}/olid/${key}-M.jpg`;
+  const has = await get(`${url}?default=false`, { method: "HEAD" });
+  return has?.ok ? url : null;
+}
+
 export async function lookupBook(q: BookQuery, now = Date.now()): Promise<BookCover> {
   const key = `${normTitle(q.title)}|${normTitle(q.author ?? "")}|${cleanIsbn(q.isbn) ?? ""}|${q.year ?? ""}`;
   const hit = cache.get(key);
@@ -127,7 +156,7 @@ export async function lookupBook(q: BookQuery, now = Date.now()): Promise<BookCo
     const data = r?.ok ? await r.json().catch(() => null) : null;
     const doc = pickDoc(Array.isArray(data?.docs) ? data.docs : [], q);
     if (doc) found = true;
-    if (!coverUrl) coverUrl = coverOf(doc);
+    if (!coverUrl && doc) coverUrl = (coverOf(doc) && (await englishCover(doc))) || coverOf(doc);
     if (!author && Array.isArray(doc?.author_name) && typeof doc!.author_name![0] === "string") author = doc!.author_name![0];
     if (!r || !r.ok) {
       // An outage is not a miss: don't remember it.

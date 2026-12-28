@@ -233,15 +233,53 @@ const toResolved = (r: Row, kind: MediaKind): ResolvedTitle => ({
    the part of a title before its colon or dash ("Glass Onion" for Glass
    Onion: A Knives Out Mystery). A HEAD MATCH is a title whose text before
    any colon or spaced dash equals the typed text, held to the same vote
-   floor, year rule and lane weight. When there are head matches, the best
-   exact match and every head match compete by score and the winner must
-   lead the runner-up by HEAD_LEAD (1.25×); otherwise it is not one title
-   and the search runs ("Spider-Man": Homecoming 24,130 vs the 2002 film
-   21,654). With no head matches, nothing changes.
+   floor, year rule and lane weight.
+
+   S48 (the TV-lane check, 2026-12-24) — four things the live app got wrong:
+   - THE TV BAR MEANS TV. "Watchmen" and "Star Trek" there opened the
+     films: a film gathers many times a show's votes, so three to one
+     wasn't enough. A show of that name people know (TV_OWN_VOTES) now wins
+     outright on the TV bar. Movies keeps the weighing, because a show that
+     out-votes a film is the one people mean ("Severance").
+   - THE NAME BEATS ITS SPIN-OFFS. "Law & Order" opened SVU, and "Star
+     Wars", "Spider-Man" and "Mission Impossible" opened nothing, because
+     the plain name had to out-vote every sequel by 1.25×. The exact name
+     now wins unless it is obscure beside them (under EXACT_SHARE of the
+     top one's votes: the 1978 Lord of the Rings).
+   - A SERIES STARTS AT THE START. With no title of that plain name, the
+     best known part wins if it leads by HEAD_LEAD, else the earliest of
+     the well-known parts ("The Lord of the Rings" → Fellowship).
+   - HOW PEOPLE TYPE. Apostrophes, spaces, hyphens, "2" for "II" and a
+     missing "The" don't matter ("Its Always Sunny…", "Oceans Eleven",
+     "Spiderman", "Godfather"); a trailing "season 2" is dropped.
 ------------------------------------------------------------------- */
 const MIN_TYPED_VOTES = 25;
 const LANE_KIND_WEIGHT = 3;
 const HEAD_LEAD = 1.25;
+// S48 — how well known a show must be to win outright on the TV bar (more
+// when only its plain name was typed: "Avatar" is The Last Airbender
+// there); how small a share of the top spin-off's votes makes the plain name obscure;
+// how close to the top part a series' other parts must be to count; and
+// what a title needs before a missing "The" is read into it: votes, and a
+// lead over the title of exactly that name ("Batman" stays Batman).
+const TV_OWN_VOTES = 100;
+const TV_OWN_HEAD_VOTES = 1000;
+const EXACT_SHARE = 0.1;
+const SERIES_SHARE = 0.4;
+const MISSING_THE_VOTES = 500;
+const MISSING_THE_LEAD = 5;
+
+const ROMAN: Record<string, string> = { ii: "2", iii: "3", iv: "4", vi: "6", vii: "7", viii: "8", ix: "9" };
+
+// The way a person types a name: no spaces, apostrophes, hyphens or dots,
+// and a sequel's numeral as a digit ("It's Always…" = "Its Always…",
+// "WALL·E" = "Walle", "The Godfather Part II" = "The Godfather Part 2").
+export function typedKey(title: string): string {
+  return normalizeTitle(title)
+    .split(" ")
+    .map((w) => ROMAN[w] ?? w)
+    .join("");
+}
 
 // Every head of a title: the text before each colon or spaced dash
 // ("Mission: Impossible - Fallout" → "Mission", "Mission: Impossible").
@@ -273,6 +311,11 @@ const GENRE_AND_MOOD = new Set(
     "intense", "classic", "classics", "new", "popular", "trending", "short",
     "long", "slow burn", "thought provoking", "meaningful", "inspiring",
     "inspirational", "relaxing", "fun", "adrenaline", "real stories",
+    // S48 — subjects that are also the exact name of some film ("love"
+    // opened a 2015 one; "holiday" a 1938 one, at Christmas).
+    "love", "christmas", "xmas", "holiday", "holidays", "sports", "space",
+    "vampire", "vampires", "pirate", "pirates", "friendship", "travel",
+    "nature", "cooking", "food",
   ].map((w) => normalizeTitle(w))
 );
 
@@ -307,56 +350,94 @@ export async function resolveTypedTitleChecked(
   const raw = (text ?? "").trim();
   if (!raw || raw.length > 100) return { hit: null, lookupError: null };
   if (!key()) return { hit: null, lookupError: "no_key" };
-  const { title, year } = splitTypedYear(raw);
-  const wanted = normalizeTitle(title);
-  if (!wanted || GENRE_AND_MOOD.has(wanted)) return { hit: null, lookupError: null };
+  const asTyped = await resolveNamed(raw, laneKind);
+  // S48 — "Severance season 2" is Severance ("Open Season 2" is a film, so
+  // the words as typed go first).
+  const show = dropSeason(raw);
+  return asTyped.hit || show === raw ? asTyped : resolveNamed(show, laneKind);
+}
 
-  const kinds: MediaKind[] = ["movie", "tv"];
+async function resolveNamed(raw: string, laneKind: MediaKind): Promise<{ hit: ResolvedTitle | null; lookupError: string | null }> {
+  const { title, year } = splitTypedYear(raw);
+  const wanted = typedKey(title);
+  if (!wanted || GENRE_AND_MOOD.has(normalizeTitle(title))) return { hit: null, lookupError: null };
+
+  const other: MediaKind = laneKind === "movie" ? "tv" : "movie";
   const failures: string[] = [];
-  const results = await Promise.all(
+  const kinds: MediaKind[] = ["movie", "tv"];
+  const found = await Promise.all(
     kinds.map((k) => search(k, title, (reason) => failures.push(`${k}:${reason}`)))
   );
+  const rowsOf = (k: MediaKind) => found[kinds.indexOf(k)] ?? [];
 
-  type Scored = { row: Row; kind: MediaKind; score: number };
-  let best: Scored | null = null;
-  const heads: Scored[] = [];
-  kinds.forEach((kind, i) => {
-    for (const row of results[i] ?? []) {
-      if (row.adult) continue;
-      const a = normalizeTitle(rowTitle(row, kind));
-      const b = normalizeTitle(rowOriginal(row, kind));
-      const exact = a === wanted || b === wanted;
-      const head =
-        !exact &&
-        [...titleHeads(rowTitle(row, kind)), ...titleHeads(rowOriginal(row, kind))].some(
-          (h) => normalizeTitle(h) === wanted
-        );
-      if (!exact && !head) continue;
-      const votes = row.vote_count ?? 0;
-      if (votes < MIN_TYPED_VOTES) continue;
-      const ry = rowYear(row, kind);
-      if (year != null && ry != null && Math.abs(ry - year) > 1) continue;
-      const score = votes * (kind === laneKind ? LANE_KIND_WEIGHT : 1);
-      if (head) heads.push({ row, kind, score });
-      else if (!best || score > best.score) best = { row, kind, score };
-    }
-  });
-  if (heads.length > 0) {
-    const field = [...(best ? [best as Scored] : []), ...heads].sort((x, y) => y.score - x.score);
-    const [top, next] = field;
-    if (next && top.score < next.score * HEAD_LEAD) {
-      console.info("[typed-anchor] ambiguous title — search", {
-        typed: title,
-        top: rowTitle(top.row, top.kind),
-        next: rowTitle(next.row, next.kind),
-      });
-      return { hit: null, lookupError: null };
-    }
-    return { hit: toResolved(top.row, top.kind), lookupError: null };
+  const own = matchesOf(rowsOf(laneKind), laneKind, wanted, year);
+  const theirs = matchesOf(rowsOf(other), other, wanted, year);
+
+  // On the TV bar, a show people know; else both kinds compete, the bar's
+  // own weighted.
+  const ownKnown =
+    laneKind === "tv" &&
+    ((own.exact?.votes ?? 0) >= TV_OWN_VOTES || own.heads.some((h) => h.votes >= TV_OWN_HEAD_VOTES));
+  const weigh = (m: Match, k: MediaKind) => ({ ...m, score: m.votes * (k === laneKind ? LANE_KIND_WEIGHT : 1) });
+  const exacts = [own.exact && weigh(own.exact, laneKind), !ownKnown && theirs.exact && weigh(theirs.exact, other)].filter(
+    (m): m is Scored => !!m
+  );
+  const heads = [...own.heads.map((m) => weigh(m, laneKind)), ...(ownKnown ? [] : theirs.heads.map((m) => weigh(m, other)))].sort(
+    (x, y) => y.score - x.score
+  );
+  const exact = exacts.sort((x, y) => y.score - x.score)[0] ?? null;
+  const top = heads[0] ?? null;
+
+  if (exact && (!top || exact.score >= top.score * EXACT_SHARE)) return { hit: toResolved(exact.row, exact.kind), lookupError: null };
+  if (top) {
+    const next = heads[1];
+    if (!next || top.score >= next.score * HEAD_LEAD) return { hit: toResolved(top.row, top.kind), lookupError: null };
+    // Several parts of about the same fame: where the series starts.
+    const parts = heads
+      .filter((h) => h.kind === top.kind && h.score >= top.score * SERIES_SHARE && rowYear(h.row, h.kind) != null)
+      .sort((x, y) => rowYear(x.row, x.kind)! - rowYear(y.row, y.kind)!);
+    const first = parts[0] ?? top;
+    console.info("[typed-anchor] a series — opened at its start", { typed: title, parts: parts.length, first: rowTitle(first.row, first.kind) });
+    return { hit: toResolved(first.row, first.kind), lookupError: null };
   }
-  if (!best) return { hit: null, lookupError: failures.length > 0 ? failures.join(",") : null };
-  const hit = best as Scored;
-  return { hit: toResolved(hit.row, hit.kind), lookupError: null };
+  return { hit: null, lookupError: failures.length > 0 ? failures.join(",") : null };
+}
+
+type Match = { row: Row; kind: MediaKind; votes: number };
+type Scored = Match & { score: number };
+
+// One kind's search rows → its best title of exactly this name, and every
+// title whose part before a colon or dash is this name.
+function matchesOf(rows: Row[], kind: MediaKind, wanted: string, year: number | null): { exact: Match | null; heads: Match[] } {
+  let exact: Match | null = null;
+  let withThe: Match | null = null;
+  const heads: Match[] = [];
+  for (const row of rows) {
+    if (row.adult) continue;
+    const votes = row.vote_count ?? 0;
+    if (votes < MIN_TYPED_VOTES) continue;
+    const ry = rowYear(row, kind);
+    if (year != null && ry != null && Math.abs(ry - year) > 1) continue;
+    const names = [rowTitle(row, kind), rowOriginal(row, kind)];
+    const is = (t: string) => typedKey(t) === wanted;
+    // "Godfather" is The Godfather, "Hobbit" is The Hobbit.
+    const isThe = (t: string) => votes >= MISSING_THE_VOTES && /^the\s/i.test(t) && typedKey(t) === `the${wanted}`;
+    if (names.some(is)) {
+      if (!exact || votes > exact.votes) exact = { row, kind, votes };
+    } else if (names.some(isThe)) {
+      if (!withThe || votes > withThe.votes) withThe = { row, kind, votes };
+    } else if (names.flatMap(titleHeads).some((h) => is(h) || isThe(h))) {
+      heads.push({ row, kind, votes });
+    }
+  }
+  if (withThe && (!exact || withThe.votes >= exact.votes * MISSING_THE_LEAD)) exact = withThe;
+  return { exact, heads };
+}
+
+// S48 — "Severance season 2", "The Bear s3": the show, not the season.
+export function dropSeason(text: string): string {
+  const cut = text.replace(/[\s,:\-–—]+(?:seasons?\s+(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)|s\d{1,2})\s*$/i, "").trim();
+  return cut.length >= 2 ? cut : text;
 }
 
 /* ------------------------------------------------------------------
@@ -670,6 +751,8 @@ export async function loadMediaBundle(kind: MediaKind, id: number): Promise<Medi
         ? "videos,watch/providers,recommendations,similar,release_dates"
         : "videos,watch/providers,recommendations,similar",
     language: "en-US",
+    // S48 — trailers TMDb files with no language count too.
+    include_video_language: "en,null",
   });
   if (!raw || typeof raw.id !== "number") return null;
   const title = String((kind === "movie" ? raw.title : raw.name) ?? "").trim();
@@ -742,6 +825,7 @@ export async function fetchCardMedia(kind: MediaKind, id: number): Promise<CardM
   const raw = await tmdbGet(`${kind}/${id}`, {
     append_to_response: kind === "movie" ? "videos,watch/providers,release_dates" : "videos,watch/providers",
     language: "en-US",
+    include_video_language: "en,null",
   });
   if (!raw || typeof raw.id !== "number") return null;
   const title = String((kind === "movie" ? raw.title : raw.name) ?? "").trim();
