@@ -208,7 +208,7 @@ globalThis.fetch = async (url) => {
   const start = engine.indexOf("function sanitizeGeneratedRek(");
   const js = require("typescript").transpileModule(engine.slice(start, engine.indexOf("\n}\n", start) + 3), { compilerOptions: { target: "ES2020" } }).outputText;
   const { fixArticles } = require(at("src/lib/articles.js"));
-  const clean = new Function("nextGeneratedId", "fixArticles", `${js}; return sanitizeGeneratedRek;`)(() => 1, fixArticles);
+  const clean = new Function("nextGeneratedId", "fixArticles", "unborrowed", "isBlurb", `${js}; return sanitizeGeneratedRek;`)(() => 1, fixArticles, (t) => t, () => true);
   const year = (y, cat = "Books") => clean({ title: "T", year: y, short: "S.", long: "L." }, cat).year;
   check("a book of any age keeps its year; one we don't know shows none, never this year's", [1851, 1605, "1887", 2018, -700, 0, undefined, "circa"].map((y) => year(y)), [1851, 1605, 1887, 2018, 0, 0, 0, 0]);
   check("…a film too", [year(1994, "Movies"), year(1851, "Movies"), year(undefined, "Movies")], [1994, 0, 0]);

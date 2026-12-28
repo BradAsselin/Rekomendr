@@ -17,7 +17,8 @@ import {
 import { currentDiag, jsonText, llmCall, withLlmContext, type LlmPart } from "../../../src/lib/llm";
 import { runEnvCheck } from "../../../src/lib/envCheck";
 import { ANCHOR_DETAIL_PROMPT, ANCHOR_DETAIL_SCHEMA } from "../../../src/lib/anchorDetailPrompt";
-import { writeBookLong, writeBookShort } from "../../../src/lib/bookVoice";
+import { bookSetVoice, writeBookLong, writeBookShort } from "../../../src/lib/bookVoice";
+import { bookEntryFor, isBlurb, unborrowed } from "../../../src/lib/bookClose";
 import {
   signAnchor,
   tokensEnabled,
@@ -367,7 +368,9 @@ async function handleBackfill(backfill: any): Promise<Response> {
       step: "snap",
       temperature: 0.7,
       maxTokens: 300,
-      system: ofBooks ? withBookAuthor(buildBackfillPrompt(mode)) : buildBackfillPrompt(mode),
+      system: ofBooks
+        ? withBookAuthor(inBookVoice(buildBackfillPrompt(mode), DIFFERENTIATOR_VOICE, 1, bookEntryFor(item.name) + excludeNames.length))
+        : buildBackfillPrompt(mode),
       user: backfillUser,
     });
   const backfillRead = await parseWithRetry(
@@ -405,12 +408,17 @@ async function handleBackfill(backfill: any): Promise<Response> {
     (typeof rek.category === "string" ? normalize(rek.category) : "") ||
     (typeof item.category === "string" ? normalize(item.category) : "");
 
+  // S51 — a book's line stands alone (§2.14), here as in its set of five.
+  const line = typeof rek.description === "string" ? rek.description : "";
   const candidate = {
     name: rek.name,
-    description: typeof rek.description === "string" ? rek.description : "",
+    description: ofBooks ? unborrowed(dropComparingSentences(line, item.name).text) : line,
     category: rekCategory || undefined,
     ...(ofBooks ? bookAuthorOf(rek) : {}),
   };
+  if (ofBooks && !isBlurb(candidate.description)) {
+    return Response.json({ rek: null, reason: "no_text" }, { status: 200 });
+  }
 
   // S1.5 — a backfill that invented its one title is worse than an empty
   // slot: the slot is honest. The client already handles `rek: null` by
@@ -782,6 +790,13 @@ const withBookAuthor = (prompt: string): string => {
   if (out === prompt) throw new Error("reksnap: book shape drifted");
   return out;
 };
+// S51 — and it speaks in the Books cards' own voice (bookVoice.ts), each
+// close entered its own way: the photo lane's voice closed every book on
+// "Slow and cold, with…". The rest of the prompt is the set's as it was.
+const inBookVoice = (prompt: string, voice: string, count: number, from: number): string => {
+  if (!prompt.includes(voice)) throw new Error("reksnap: book voice swap missing");
+  return prompt.replace(voice, () => bookSetVoice(count, from));
+};
 const bookAuthorOf = (r: unknown): { author: string } | Record<string, never> => {
   const a = (r as { author?: unknown } | null)?.author;
   return typeof a === "string" && a.trim() ? { author: a.replace(/\s+/g, " ").trim().slice(0, 120) } : {};
@@ -1128,7 +1143,11 @@ async function handleChain(chain: any): Promise<Response> {
       : standalone
       ? buildStandaloneChainRerollPrompt(mode)
       : buildChainRerollPrompt(mode);
-  const system = ofBooks ? withBookAuthor(prompt) : prompt;
+  // The five start one way in past the book above them.
+  const seedName: string = kind === "steer" ? chained.name : item.name;
+  const system = !ofBooks
+    ? prompt
+    : withBookAuthor(standalone ? inBookVoice(prompt, STANDALONE_DIFFERENTIATOR_VOICE, 5, bookEntryFor(seedName) + 1) : prompt);
 
   // S33 (Brad, 2026-10-31) — a reply that doesn't parse is retried once,
   // silently; only a second miss shows the failure line. Both attempts
@@ -1164,6 +1183,11 @@ async function handleChain(chain: any): Promise<Response> {
     if (!r || typeof r.name !== "string" || !r.name.trim()) continue;
     const key = normalize(r.name);
     if (banned.has(key) || seen.has(key)) continue;
+    if (ofBooks && standalone) {
+      const line = unborrowed(String(r.description ?? "")); // S51
+      if (!isBlurb(line)) continue;
+      r.description = line;
+    }
     seen.add(key);
     reks.push({
       name: r.name,

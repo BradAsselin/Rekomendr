@@ -2,16 +2,16 @@
 
 One page. Read it at the top of every session, before the session log; update it at the end (charter §3.14). The session log is the history; this page is the present.
 
-**Updated:** 2026-12-28, Session 50.
+**Updated:** 2026-12-28, Session 51.
 
 ## Last session
+- **Session 51** — book endings stop repeating: one set of close rules for every writer of a book's text — 2026-12-28 — branch `auto/s51-book-endings`.
 - **Session 50** — wine on the Movies/TV card, a wine Save that reaches the Saved list, a whole Undo everywhere, and the Books check (years, authors, covers, a/an) — 2026-12-28 — branch `auto/s50-wine-cards-and-books`.
 - **Session 49** — every wine search that names no one bottle (a place, grape, style, mood or style chip) runs on the wine engine and lands on the wine cards — 2026-12-28 — branch `auto/s49-wine-in-your-words` (holds Sessions 47–48 too).
-- **Session 48** — the TV-lane check, wine's short sets, category words ("books about…"), synopsis-only movie and show cards, a code review — 2026-12-24 — branch `auto/s48-tv-wine-review` (holds Session 47 too).
-- **Next free session number: 51.**
+- **Next free session number: 52.**
 
 ## Production
-- `origin/release/v2` is at `32cd9c9` (PR #148, 2026-12-28): Sessions 1–49 are live. 50 (#149) is waiting, and matters soon: until it is live, a saved wine misses the Saved list.
+- `origin/release/v2` is at `32cd9c9` (PR #148, 2026-12-28): Sessions 1–49 are live. 50 (#149) is on `main`, not promoted, and matters soon: until it is live, a saved wine misses the Saved list. 51 is waiting for Brad.
 
 ## Models (as `/api/health` reports, 2026-11-10)
 - Opus 5.5: shelf.
@@ -46,7 +46,7 @@ One page. Read it at the top of every session, before the session log; update it
 - The first search screen's Wine code in `ResultsV4` and the engine is dead since S50 (Build 5). Write regex literals: one built from a constant template string breaks in the production minifier (S49).
 
 ## Open items (Sessions 45–47)
-- Books, wording, Brad's call (S50): last sentences keep opening "You'll be…" / "You'll catch yourself…"; the five under a typed book, and a snapped book, use the photo read's voice, not the Books cards'.
+- **A searched book can be invented** (S51): nothing checks it's real, as TMDb does for films. Open Library could, at 2–7 s a book. A snapped book and its first five still use the photo read's voice.
 - `pw-s31`, `pw-s32`, `pw-s33` read TMDb live and haven't run since S43.
 - Movies/TV throw the AI's write-up away for TMDb's synopsis; asking only for titles there would be faster still. A prompt change: Brad's call, after a side-by-side.
 - "Time to results" for More like this and snaps read about 0 s before Session 45 and will look slower after it; that's the timing being fixed.

@@ -155,6 +155,7 @@ const PLAIN = [
     p
       .replace(/Generate \d+ /, "Generate N ")
       .replace(/Aim for exactly \d+ items/, "Aim for exactly N items")
+      .replace(/^(  - item \d)(?: \(and \d+\))?( opens on)/gm, "$1$2") // S51: each place in the list has its own close
       .replace(/(Current visible titles:\n)[^\n]*/, "$1<list>")
       .replace(/(Never return these titles[^\n]*\n)[^\n]*/, "$1<list>");
   const stripSeed = (p) =>

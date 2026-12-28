@@ -149,7 +149,11 @@ const bar = require(path.join(OUT, "src/lib/barCategory.js"));
   check("no prompt edits (engine prompt text untouched)", (() => {
     // S45 — the prompt function itself, whatever else moves in the engine.
     // S50 — less the author field a Books reply carries.
-    const promptOf = (s) => s.replace(/\r\n/g, "\n").split("function buildAIPrompt(")[1].split("`.trim();\n}")[0].replace(/\$\{category === "Books" \? '\\n    "author": "First Last",' : ""\}/, "");
+    const promptOf = (s) => s.replace(/\r\n/g, "\n").split("function buildAIPrompt(")[1].split("`.trim();\n}")[0].replace(/\$\{category === "Books" \? '\\n    "author": "First Last",' : ""\}/, "")
+      // S51 — and less the Books branch of the close (src/lib/bookClose.ts); every other category's words are what this pins.
+      .replace(/ {2}\/\/ S51 — which way in[\s\S]*?const closeFrom = [^\n]*\n\n/, "")
+      .replace(/ {8}: category === "Books"\n {8}\? `Three sentences:[^\n]*\n/, "")
+      .replace(/ {4}: category === "Books"\n {4}\? bookCloseRules\(count, closeFrom\)\n/, "");
     return promptOf(execFileSync("git", ["show", "origin/main:src/engine/rekomendrEngine.ts"], { cwd: ROOT, maxBuffer: 1 << 26 }).toString()) === promptOf(src("src/engine/rekomendrEngine.ts"));
   })(), true);
 

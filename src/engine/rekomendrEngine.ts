@@ -26,6 +26,7 @@ import { shortSynopsis } from "../lib/synopsis";
 import { dropComparingSentences } from "../lib/standaloneLine";
 import { extractJsonArray } from "../lib/jsonArray";
 import { fixArticles } from "../lib/articles";
+import { BOOK_CLOSE_SAMPLE, bookCloseRules, bookEntryFor, isBlurb, unborrowed } from "../lib/bookClose";
 import { isItemStream, readItemStream } from "../lib/itemStream";
 // S1.5 — the real-title guard. Movies/TV only; the lookup itself lives
 // server-side (TMDB_API_KEY never reaches the browser, and this engine
@@ -584,7 +585,9 @@ function sanitizeGeneratedRek(item: GeneratedRekWire, category: Category): Rek |
       ? extractedYear
       : 0;
 
-  const short = fixArticles(String(item?.short ?? "").trim());
+  const said = fixArticles(String(item?.short ?? "").trim());
+  const short = category === "Books" ? unborrowed(said) : said;
+  if (category === "Books" && !isBlurb(short)) return null; // S51
   const long = fixArticles(String(item?.long ?? "").trim());
   // S50 — a book's author is on its card from the start, and picks the
   // right book for the cover (openLibrary.ts); a lookup by title alone put
@@ -725,6 +728,11 @@ function buildAIPrompt(args: {
   const placeAgainstSeed =
     hasSeed && !(category === "Movies" || category === "TV Shows" || category === "Books");
 
+  // S51 — which way in the first book's close takes (src/lib/bookClose.ts).
+  // The recall slot's card is the set's fifth; a top-up or a replacement
+  // carries on past the cards already up.
+  const closeFrom = bookEntryFor(context) + (freshness ? 4 : 0) + currentTitles.length + (backfill ? seenTitles.length : 0);
+
   // Long-tier spec, split by category: Movies/TV/Books earn a 3-4 sentence
   // payoff (the expanded card is the read moment — what it is, who it's
   // for, why this searcher's line points at it), under the same no-spoiler
@@ -823,6 +831,8 @@ ${backfill ? `{ "results": [` : "["}
     "short": "${
       placeAgainstSeed
         ? `Three sentences: the setup (characterized role + premise only this title has), the complication (setup only, never a twist), then the placement — tone, pace, or temperature against ${seedTitle}, named or as a bare comparative.`
+        : category === "Books"
+        ? `Three sentences: the setup (characterized role + premise only this title has), the complication (setup only, never a twist), ${BOOK_CLOSE_SAMPLE}`
         : "Three sentences: the setup (characterized role + premise only this title has), the complication (setup only, never a twist), then the simulation close — the night from inside it, e.g. 'Halfway in you stop checking your phone without noticing.' or 'The one you'll be explaining to a coworker tomorrow, badly.'"
     }",
     "long": "${longFormat}",
@@ -849,6 +859,8 @@ ${
 - Sentences 1 and 2 each end on a concrete noun or stake; sentence 3 ends on the difference, stated concretely.
 - RIGHT (fictional title, full blurb): 'A courtroom sketch artist realizes her drawings keep showing details no testimony mentioned. When a defense attorney subpoenas her sketchbook, eleven closed verdicts land back on the docket. Slower and quieter — the dread builds in pencil strokes, not chases.'
 - WRONG (same shape of title): 'A talented artist gets caught up in a legal drama, leading to unexpected revelations amidst the chaos of the courtroom. A gripping story that keeps you on the edge of your seat. Similar to other legal thrillers.' (a summary about the story, not the story; three banned constructions; sentence 3 rates instead of placing)`
+    : category === "Books"
+    ? bookCloseRules(count, closeFrom)
     : `- Sentence 3 — THE SIMULATION CLOSE: put the reader inside the night — what watching this actually feels like, the state it leaves you in, or what you'll catch yourself doing after. Concrete and title-specific: it names something a viewer of THIS title does, feels, or argues about — never the film's qualities in the abstract. An honest steer is a SUCCESS. Never a rating, never a person-type, never a mood-word inventory.
 - VARY THE ENTRY: within a set, no two closes open the same way — different first words, different shapes. Three shapes, equally right (fictional titles, close only):
   - the state it puts you in: 'By the third check-in you're watching the corners of the frame, not the middle.'

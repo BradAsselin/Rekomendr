@@ -36,7 +36,7 @@ const check = (label, actual, expected) => {
   say(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `  (got ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)})`}`);
 };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const item = (title, more = {}) => ({ title, year: 2001, short: `About ${title}.`, long: "Long.", genre: "Drama", vibeTags: ["A", "B"], ...more });
+const item = (title, more = {}) => ({ title, year: 2001, short: `A card all about ${title}.`, long: "Long.", genre: "Drama", vibeTags: ["A", "B"], ...more });
 
 /* A stub model: `script` yields text chunks and may wait or throw. */
 let script = null;

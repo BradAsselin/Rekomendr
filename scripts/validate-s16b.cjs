@@ -262,7 +262,11 @@ const readNdjson = async (res) => {
   const promptOf = (ref) => {
     const s = ref ? execSync(`git show ${ref}:src/engine/rekomendrEngine.ts`, { cwd: root, encoding: "utf8" }) : require("fs").readFileSync(require("path").join(root, "src/engine/rekomendrEngine.ts"), "utf8");
     // S50 — less the one field a Books reply now carries (the author); the words are what this pins.
-    return s.replace(/\r\n/g, "\n").split("function buildAIPrompt(")[1].split("`.trim();\n}")[0].replace(/\$\{category === "Books" \? '\\n    "author": "First Last",' : ""\}/, "");
+    return s.replace(/\r\n/g, "\n").split("function buildAIPrompt(")[1].split("`.trim();\n}")[0].replace(/\$\{category === "Books" \? '\\n    "author": "First Last",' : ""\}/, "")
+      // S51 — and less the Books branch of the close (src/lib/bookClose.ts); every other category's words are what this pins.
+      .replace(/ {2}\/\/ S51 — which way in[\s\S]*?const closeFrom = [^\n]*\n\n/, "")
+      .replace(/ {8}: category === "Books"\n {8}\? `Three sentences:[^\n]*\n/, "")
+      .replace(/ {4}: category === "Books"\n {4}\? bookCloseRules\(count, closeFrom\)\n/, "");
   };
   // S48 — mediaReks: everything above its taste read (which rows are read
   // is not the prompt).
