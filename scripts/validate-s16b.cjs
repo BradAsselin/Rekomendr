@@ -261,7 +261,8 @@ const readNdjson = async (res) => {
   const [from, to] = range.split(" ");
   const promptOf = (ref) => {
     const s = ref ? execSync(`git show ${ref}:src/engine/rekomendrEngine.ts`, { cwd: root, encoding: "utf8" }) : require("fs").readFileSync(require("path").join(root, "src/engine/rekomendrEngine.ts"), "utf8");
-    return s.replace(/\r\n/g, "\n").split("function buildAIPrompt(")[1].split("`.trim();\n}")[0];
+    // S50 — less the one field a Books reply now carries (the author); the words are what this pins.
+    return s.replace(/\r\n/g, "\n").split("function buildAIPrompt(")[1].split("`.trim();\n}")[0].replace(/\$\{category === "Books" \? '\\n    "author": "First Last",' : ""\}/, "");
   };
   // S48 — mediaReks: everything above its taste read (which rows are read
   // is not the prompt).

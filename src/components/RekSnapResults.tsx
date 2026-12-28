@@ -53,6 +53,7 @@ import {
   isWineCategory,
   sameWine,
   shortWineName,
+  wineFactWords,
   whereToBuyUrl as wineWhereToBuyUrl,
   type PriceBand,
   type PriceChip,
@@ -70,6 +71,7 @@ import {
   noteWineShown,
   onWineFavoriteChange,
   setWineFavorite,
+  unnoteWineRejected,
   wineVisit,
 } from "../lib/wineVisit";
 
@@ -85,6 +87,8 @@ export type SnapRek = {
   // comparison line and `long` is TMDb's overview ("Show details").
   long?: string;
   year?: number | null;
+  // S50 — a book's author, when the set named it.
+  author?: string;
   // S6 — the server's attestation of THIS rek (name, category, short):
   // what lets its Share mint a card. Absent → no Share on that card.
   token?: AnchorToken;
@@ -105,6 +109,8 @@ export type SnapResult = {
     category: string;
     // S3.0 — TMDb-resolved media anchors carry their year.
     year?: number | null;
+    // S50 — a typed book's author, as the title check read it.
+    author?: string | null;
   };
   detected_item_token?: AnchorToken;
   mode: SnapMode;
@@ -215,9 +221,13 @@ type Props = {
 // S18b — the D2 card is Movies/TV's (wine keeps its own).
 // S43 — books too (Brad, 2026-11-22): a snapped book's cards match a typed
 // book's — the Open Library cover and author instead of TMDb's facts.
+// S50 — and wine (Brad, 2026-12-28: "Change the wine cards to match movies
+// and TV"): ☆ · Save · ×, the swipes, one Undo. A bottle has no poster; its
+// price is the line under the name and its taste bars stay under the text.
+const isWineRaw = (raw: unknown) => typeof raw === "string" && isWineCategory(raw);
 const isD2Category = (raw: unknown) => {
   const c = goToCategoryFor(raw);
-  return c === "movies" || c === "tv" || c === "books";
+  return c === "movies" || c === "tv" || c === "books" || isWineRaw(raw);
 };
 const isBookCategory = (raw: unknown) => goToCategoryFor(raw) === "books";
 // The server's marks that may light a D2 card: a book anchor's cards read
@@ -225,7 +235,14 @@ const isBookCategory = (raw: unknown) => goToCategoryFor(raw) === "books";
 // "Dune" never lights the film "Dune".
 const MEDIA_MARKS = new Set(["Movies", "TV Shows"]);
 const BOOK_MARKS = new Set(["Books"]);
-const marksFor = (anchorCategory: unknown) => (isBookCategory(anchorCategory) ? BOOK_MARKS : MEDIA_MARKS);
+const WINE_MARKS = new Set(["Wine"]);
+const marksFor = (anchorCategory: unknown) =>
+  isWineRaw(anchorCategory) ? WINE_MARKS : isBookCategory(anchorCategory) ? BOOK_MARKS : MEDIA_MARKS;
+// The Saved page's name for a card's category (user_likes): what Save and
+// Not for me write. S50 — wine too: a bottle saved on a wine card never
+// reached the Saved list. Null for products, which have no list.
+const likeCategory = (raw: string | null | undefined): string | null =>
+  watchedCategory(raw ?? undefined) ?? (isWineRaw(raw) ? "Wine" : null);
 
 // S32 — "+ More like this" on a Movies/TV/Books card under a snapped or
 // typed title: the chained card becomes the More like this seed (S31's
@@ -661,16 +678,21 @@ const RekSnapResults: React.FC<Props> = ({
     if (!d2 || !result) return;
     const forResult = result;
     const anchorCat = forResult.detected_item.category;
+    if (isWineRaw(anchorCat)) return; // a bottle has neither
     const kindOf = (c?: string) => (goToCategoryFor(c ?? anchorCat) === "tv" ? "tv" : "movie");
     const ask: Record<string, unknown>[] = [];
     // S43 — books ask Open Library (/api/covers: the title only goes out).
-    const bookAsk: { title: string; year: number | null }[] = [];
+    const bookAsk: { title: string; author: string | null; year: number | null }[] = [];
     const add = (name: string, body: Record<string, unknown>, category?: string) => {
       const k = markKey(name);
       if (factsAskedRef.current.has(k)) return;
       factsAskedRef.current.add(k);
       if (isBookCategory(category ?? anchorCat)) {
-        bookAsk.push({ title: name, year: typeof body.year === "number" ? body.year : null });
+        bookAsk.push({
+          title: name,
+          author: typeof body.author === "string" && body.author ? body.author : null,
+          year: typeof body.year === "number" ? body.year : null,
+        });
         return;
       }
       ask.push(body);
@@ -680,7 +702,12 @@ const RekSnapResults: React.FC<Props> = ({
       anchorName,
       forResult.media
         ? { kind: forResult.media.kind, id: forResult.media.id }
-        : { kind: kindOf(), title: anchorName, year: forResult.detected_item.year ?? undefined },
+        : {
+            kind: kindOf(),
+            title: anchorName,
+            year: forResult.detected_item.year ?? undefined,
+            author: forResult.detected_item.author ?? undefined,
+          },
       forResult.media ? "Movies" : anchorCat
     );
     const shown = [
@@ -691,13 +718,15 @@ const RekSnapResults: React.FC<Props> = ({
     ];
     for (const r of shown) {
       if (!isD2Category(r.category ?? anchorCat)) continue;
-      add(r.name, { kind: kindOf(r.category), title: r.name, year: r.year ?? undefined }, r.category ?? anchorCat);
+      add(r.name, { kind: kindOf(r.category), title: r.name, year: r.year ?? undefined, author: r.author }, r.category ?? anchorCat);
     }
-    for (let i = 0; i < bookAsk.length; i += 12) {
+    // S50 — one ask per book: each cover lands when it's found, instead of
+    // all of them waiting for the slowest.
+    for (const book of bookAsk) {
       void fetch("/api/covers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ items: bookAsk.slice(i, i + 12) }),
+        body: JSON.stringify({ items: [book] }),
       })
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
@@ -951,14 +980,16 @@ const RekSnapResults: React.FC<Props> = ({
   // Thumbs-down keeps its meaning on a trail card: record + dismiss —
   // the same grammar as thumbing down a liked frontier card. It vacates
   // no frontier slot, so there is nothing to backfill.
+  // S50 — a verdict's snap signal, kept while it's in flight: Undo deletes
+  // it, and a delete that overtakes the write would leave it standing.
+  const keepSnapWrite = (itemName: string, itemCategory: string, action: "dislike" | "save") => {
+    writesRef.current.set(`snap-${action}|${itemName}`, recordSnapSignal({ itemName, itemCategory, action }).catch(() => {}));
+  };
+
   const handleDislikeFromTrail = (itemName: string, category?: string) => {
     if (!result) return;
     if (isWineCategory(category || result.detected_item.category)) noteWineRejected(itemName);
-    recordSnapSignal({
-      itemName,
-      itemCategory: category || result.detected_item.category,
-      action: "dislike",
-    });
+    keepSnapWrite(itemName, category || result.detected_item.category, "dislike");
     setThumbSignals((prev) => {
       const next = { ...prev };
       delete next[itemName];
@@ -1028,11 +1059,7 @@ const RekSnapResults: React.FC<Props> = ({
       return;
     }
     setSavedNames((prev) => ({ ...prev, [itemName]: true }));
-    recordSnapSignal({
-      itemName,
-      itemCategory: category || result.detected_item.category,
-      action: "save",
-    });
+    keepSnapWrite(itemName, category || result.detected_item.category, "save");
     // S2 mint (#18): the ANCHOR's save also mints a private snapshot. Rek
     // cards never mint. Fire-and-forget: a mint failure never blocks or
     // unmarks the save, and the signal write above is untouched.
@@ -1166,11 +1193,7 @@ const RekSnapResults: React.FC<Props> = ({
     if (!result || !lists) return;
 
     if (isWineCategory(rek.category || result.detected_item.category)) noteWineRejected(rek.name);
-    recordSnapSignal({
-      itemName: rek.name,
-      itemCategory: rek.category || result.detected_item.category,
-      action: "dislike",
-    });
+    keepSnapWrite(rek.name, rek.category || result.detected_item.category, "dislike");
     // Drop any contender mark so the item isn't marked liked AND dismissed.
     setThumbSignals((prev) => {
       const next = { ...prev };
@@ -1300,6 +1323,7 @@ const RekSnapResults: React.FC<Props> = ({
                 typeof rek.category === "string" && rek.category
                   ? rek.category
                   : undefined,
+              author: typeof rek.author === "string" && rek.author ? rek.author : undefined,
               token: asToken(rek.token),
               wine: rek.wine ?? undefined,
               rank: list.length + 1,
@@ -1495,6 +1519,7 @@ const RekSnapResults: React.FC<Props> = ({
             description?: unknown;
             category?: unknown;
             token?: unknown;
+            author?: unknown;
             wine?: WineRekInfo;
           } =>
             !!r &&
@@ -1509,6 +1534,7 @@ const RekSnapResults: React.FC<Props> = ({
             typeof r.category === "string" && r.category
               ? r.category
               : undefined,
+          author: typeof r.author === "string" && r.author ? r.author : undefined,
           token: asToken(r.token),
           wine: r.wine ?? undefined,
           rank: i + 1,
@@ -1942,16 +1968,19 @@ const RekSnapResults: React.FC<Props> = ({
    * and each has the lane's one Undo.
    * ----------------------------- */
   const writeLike = (name: string, category: string | undefined, year: number | null | undefined, action: "dislike" | "save") => {
-    const cat = watchedCategory(category ?? result?.detected_item.category);
+    const cat = likeCategory(category ?? result?.detected_item.category);
     if (!cat) return;
     const p = recordLike({ category: cat, title: name, year: year ?? undefined, action }).catch(() => {});
     writesRef.current.set(`${action}|${name}`, p);
   };
   const unwriteLike = (name: string, category: string | undefined, action: "dislike" | "save", remove = false) => {
-    const cat = watchedCategory(category ?? result?.detected_item.category);
+    const cat = likeCategory(category ?? result?.detected_item.category);
     if (!cat) return;
-    const pending = writesRef.current.get(`${action}|${name}`) ?? Promise.resolve();
-    writesRef.current.delete(`${action}|${name}`);
+    // S50 — the snap signal too: the route takes back both, so neither may
+    // still be on its way in.
+    const keys = [`${action}|${name}`, `snap-${action}|${name}`];
+    const pending = Promise.all(keys.map((k) => writesRef.current.get(k)));
+    keys.forEach((k) => writesRef.current.delete(k));
     void pending.then(async () => {
       const res = await undoSignal({ category: cat, title: name, action, ...(remove ? { remove: true } : {}) });
       if (!res.ok) console.warn("[signal-undo] not persisted", { action, reason: res.reason });
@@ -2006,6 +2035,7 @@ const RekSnapResults: React.FC<Props> = ({
     showToast("Not for me", () => {
       dropToast();
       unDismiss(rek.name);
+      unnoteWineRejected(rek.name);
       unwriteLike(rek.name, rek.category, "dislike");
       setTimeout(() => restoreRek(rek, mode, index), 260);
     });
@@ -2020,6 +2050,7 @@ const RekSnapResults: React.FC<Props> = ({
     showToast("Not for me", () => {
       dropToast();
       unDismiss(name);
+      unnoteWineRejected(name);
       unwriteLike(name, entry.rek.category, "dislike");
       setTrail((prev) => (prev.some((e) => e.rek.name === name) ? prev : [...prev, entry]));
       if (wasSaved) setSavedNames((p) => ({ ...p, [name]: true }));
@@ -2208,15 +2239,15 @@ const RekSnapResults: React.FC<Props> = ({
   };
   const factsFor = (name: string) => cardFacts[markKey(name)];
   const posterFor = (name: string): React.ReactNode =>
-    postersOn ? (
+    postersOn && !anchorIsWine ? (
       factsFor(name)?.coverUrl ? (
         <PosterThumb key={factsFor(name)?.coverUrl ?? "none"} url={factsFor(name)?.coverUrl} onHide={hidePosters} />
       ) : (
         <PosterThumb key={factsFor(name)?.posterPath ?? "none"} path={factsFor(name)?.posterPath} onHide={hidePosters} />
       )
     ) : undefined;
-  const factsLineFor = (name: string, isAnchor = false) => {
-    const all = factsFor(name)?.facts ?? [];
+  const factsLineFor = (name: string, isAnchor = false, author?: string | null) => {
+    const all = factsFor(name)?.facts ?? (author ? [author] : []);
     const list = isAnchor && result.media?.watch ? all.filter((f) => !/^on /.test(f)) : all;
     return list.length > 0 ? list.join(" · ") : undefined;
   };
@@ -2358,9 +2389,13 @@ const RekSnapResults: React.FC<Props> = ({
     reference && rek.wine?.vsFavorite && !isReferenceName(rek.name)
       ? `vs. ${refIsGoTo ? "your " : ""}${shortWineName(reference.name)}: ${rek.wine.vsFavorite}.`
       : undefined;
+  // S50 — the price (and what the shelf said) is a wine card's facts line,
+  // where a movie's length and service stand.
+  const wineLineFor = (info: Parameters<typeof wineFactWords>[0] | null | undefined) =>
+    (info && wineFactWords(info).join(" · ")) || undefined;
   const wineFactsFor = (rek: SnapRek) =>
     rek.wine ? (
-      <WineFacts info={rek.wine} favorite={reference} isFavorite={isReferenceName(rek.name)} refIsGoTo={refIsGoTo} />
+      <WineFacts barsOnly info={rek.wine} favorite={reference} isFavorite={isReferenceName(rek.name)} refIsGoTo={refIsGoTo} />
     ) : undefined;
   // Taste positions this result knows, for the sheet's rows.
   [...(lists?.similar ?? []), ...trail.map((e) => e.rek)].forEach((r) => {
@@ -2520,7 +2555,7 @@ const RekSnapResults: React.FC<Props> = ({
           fromLine={result.from ? fromLabel(result.from) : undefined}
           layout={d2 ? "d2" : undefined}
           poster={d2 ? posterFor(result.detected_item.name) : undefined}
-          factsLine={d2 ? factsLineFor(result.detected_item.name, true) : undefined}
+          factsLine={d2 ? (anchorIsWine ? wineLineFor(anchorWine) : factsLineFor(result.detected_item.name, true, result.detected_item.author)) : undefined}
           noDismiss={d2}
           title={result.detected_item.name}
           year={result.detected_item.year ?? undefined}
@@ -2557,6 +2592,7 @@ const RekSnapResults: React.FC<Props> = ({
               </div>
             ) : anchorWine ? (
               <WineFacts
+                barsOnly
                 info={anchorWine}
                 favorite={reference}
                 isFavorite={isReferenceName(result.detected_item.name)}
@@ -2764,7 +2800,7 @@ const RekSnapResults: React.FC<Props> = ({
                 <RekCard
                   layout={d2 ? "d2" : undefined}
                   poster={d2 ? posterFor(entry.rek.name) : undefined}
-                  factsLine={d2 ? factsLineFor(entry.rek.name) : undefined}
+                  factsLine={d2 ? (anchorIsWine ? wineLineFor(entry.rek.wine) : factsLineFor(entry.rek.name, false, entry.rek.author)) : undefined}
                   title={entry.rek.name}
                   year={entry.rek.year ?? undefined}
                   short={mltShort(entry.rek)}
@@ -2800,7 +2836,7 @@ const RekSnapResults: React.FC<Props> = ({
                   infoSlot={wineFactsFor(entry.rek)}
                   shortLead={wineLead(entry.rek) ?? mltLead(entry.rek)}
                   starSlot={
-                    entry.rek.wine || goToCategoryFor(entry.rek.category)
+                    entry.rek.wine || anchorIsWine || goToCategoryFor(entry.rek.category)
                       ? starFor(entry.rek.name, entry.rek.description, entry.rek.wine ?? null, entry.rek.category)
                       : undefined
                   }
@@ -2976,7 +3012,7 @@ const RekSnapResults: React.FC<Props> = ({
               <RekCard
                 layout={d2 ? "d2" : undefined}
                 poster={d2 ? posterFor(rek.name) : undefined}
-                factsLine={d2 ? factsLineFor(rek.name) : undefined}
+                factsLine={d2 ? (anchorIsWine ? wineLineFor(rek.wine) : factsLineFor(rek.name, false, rek.author)) : undefined}
                 // S18b — swipe left = Not for me, right = Save for later.
                 onSwipeLeft={d2 ? () => d2NotForMe(rek) : undefined}
                 onSwipeRight={d2 ? () => d2Save(rek.name, rek.category, rek.year) : undefined}
@@ -3009,7 +3045,7 @@ const RekSnapResults: React.FC<Props> = ({
                 infoSlot={wineFactsFor(rek)}
                 shortLead={wineLead(rek) ?? mltLead(rek)}
                 starSlot={
-                  rek.wine || goToCategoryFor(rek.category)
+                  rek.wine || anchorIsWine || goToCategoryFor(rek.category)
                     ? starFor(rek.name, rek.description, rek.wine ?? null, rek.category)
                     : undefined
                 }

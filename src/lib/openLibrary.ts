@@ -5,7 +5,13 @@
 // cookies, no client id, a generic User-Agent naming the app).
 //
 //   ISBN first:  covers.openlibrary.org/b/isbn/<isbn>-M.jpg?default=false
-//   then:        openlibrary.org/search.json?title=…&author=…
+//   then:        openlibrary.org/search.json?q=title:(…)
+//
+// S50 (Brad, 2026-12-28: "check books while you're at it") — the search
+// asks for every title a book has been published under. The plain `title=`
+// search knew a translated book only by its first name, so "The Girl with
+// the Dragon Tattoo" came back as a comic by someone else, "The Alchemist"
+// as Ben Jonson's play, and "The Shadow of the Wind" with no cover.
 //
 // A miss is an answer too (the card keeps the poster placeholder). Answers
 // are cached in memory for the instance (hits 30 days, misses 1 day) and
@@ -20,8 +26,12 @@ export type BookCover = { coverUrl: string | null; author: string | null; found?
 const UA = "Rekomendr/1.0 (+https://www.rekomendr.ai)";
 const SEARCH = "https://openlibrary.org/search.json";
 const COVERS = "https://covers.openlibrary.org/b";
-// Hang protection (charter §2.11): one Open Library read is ~200-800 ms.
-const WAIT_MS = 4000;
+// Hang protection (charter §2.11). S50: measured 2.4-6.7 s on 2026-12-28 (it
+// was ~200-800 ms in November); at 4 s a third of the covers gave up. A
+// cover holds nothing back, so it may take its time; a typed book's own
+// check, which does, asks for less (WAIT_TYPED_MS).
+const WAIT_MS = 9000;
+export const WAIT_TYPED_MS = 4000;
 const HIT_TTL = 30 * 864e5;
 const MISS_TTL = 864e5;
 const CACHE_MAX = 2000;
@@ -45,57 +55,142 @@ const cleanIsbn = (s: string | null | undefined) => {
   return v.length === 10 || v.length === 13 ? v : null;
 };
 
+// What the search is asked for: the title without its subtitle, and without
+// the marks that mean something in Open Library's own query language.
+const searchWords = (title: string) =>
+  title
+    .replace(/\s*[:(].*$/, "")
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[!-&(-\/:-@\[-`{-~\u00A1-\u00BF\u2000-\u206F]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+
+// `key` is never read here, but without it Open Library sends every
+// `editions` list empty (found S50): the English cover of S47 never ran.
+const FIELDS =
+  "key,title,author_name,author_alternative_name,cover_i,first_publish_year,edition_count,readinglog_count,cover_edition_key,editions,editions.key,editions.title,editions.language,editions.cover_i";
+
+const searchUrl = (ask: Record<string, string>) =>
+  `${SEARCH}?${new URLSearchParams({
+    ...ask,
+    limit: "20",
+    fields: FIELDS,
+    lang: "en", // which edition `editions` shows first; it leaves no book out
+  }).toString()}`;
+
 // The exact URLs a lookup reads — what leaves the server (validate-s42
-// asserts nothing but the title, author and ISBN is in them).
+// asserts nothing but the title, author and ISBN is in them). The second
+// search is asked only when the first knows no such book. A title of one
+// small word ("It", which took 9-13 s on its own) asks beside its author
+// first.
 export function bookLookupUrls(q: BookQuery): string[] {
   const urls: string[] = [];
   const isbn = cleanIsbn(q.isbn);
   if (isbn) urls.push(`${COVERS}/isbn/${isbn}-M.jpg?default=false`);
-  const p = new URLSearchParams({ title: q.title.trim() });
-  if (q.author && q.author.trim()) p.set("author", q.author.trim());
-  p.set("limit", "20");
-  p.set("fields", "title,author_name,cover_i,first_publish_year,edition_count,cover_edition_key,editions,editions.key,editions.language");
-  p.set("lang", "en"); // which edition `editions` shows first; it leaves no book out
-  urls.push(`${SEARCH}?${p.toString()}`);
-  return urls;
+  const words = searchWords(q.title) || q.title.trim();
+  const asks = [searchUrl({ q: `title:(${words})` })];
+  if (q.author && q.author.trim()) asks.push(searchUrl({ title: q.title.trim(), author: q.author.trim() }));
+  return [...urls, ...(words.length <= 3 ? asks.reverse() : asks)];
 }
 
 type Doc = {
   title?: string;
   author_name?: string[];
+  author_alternative_name?: string[];
   cover_i?: number;
   first_publish_year?: number;
   edition_count?: number;
+  readinglog_count?: number; // how many readers keep it on a list
   cover_edition_key?: string; // the edition cover_i was taken from
-  editions?: { docs?: { key?: string; language?: string[] }[] }; // the best English one, first
+  // The edition that best answers the search, English first.
+  editions?: { docs?: { key?: string; title?: string; language?: string[]; cover_i?: number }[] };
 };
 
-// The search's best match: same title (normalized) with a cover, nearest
-// in year when the card has one; never a different book with a cover.
-// S46 — among those, the one with the most editions: "Moby Dick" is
-// Melville's novel (hundreds), not a comic adaptation of it (one or two)
-// that the search happened to list first.
+const isId = (n: unknown): n is number => Number.isInteger(n) && (n as number) > 0;
+const edition = (d: Doc) => d.editions?.docs?.[0];
+const englishEdition = (d: Doc) => (d.editions?.docs ?? []).find((e) => Array.isArray(e.language) && e.language.includes("eng"));
+// "El Principito / The Little Prince" is one edition with both names on it.
+const editionNamed = (d: Doc, want: string) =>
+  (d.editions?.docs ?? []).some((e) => typeof e.title === "string" && e.title.split(/\s+\/\s+/).some((t) => normTitle(t) === want));
+const workNamed = (d: Doc, want: string) => typeof d.title === "string" && normTitle(d.title) === want;
+
+// S50 — an author's name in our letters. Open Library files some under
+// their own script ("村上春樹", "孙武 (Sun Tzu)") with every spelling beside
+// it; the one used most is the one people know.
+const LETTER = /[A-Za-z\u00C0-\u024F]/;
+const OTHER_SCRIPT = /[\u0370-\u1DFF\u1F00-\u1FFF\u2C00-\uFFFF]/;
+const inLatin = (s: string) => LETTER.test(s) && !OTHER_SCRIPT.test(s);
+export function authorName(d: Pick<Doc, "author_name" | "author_alternative_name"> | null | undefined): string | null {
+  const name = typeof d?.author_name?.[0] === "string" ? d.author_name[0].trim() : "";
+  if (!name) return null;
+  if (inLatin(name)) return name;
+  const beside = name.match(/\(([^)]+)\)/)?.[1]?.trim();
+  if (beside && inLatin(beside)) return beside;
+  const spelled = new Map<string, { n: number; as: string | null }>();
+  for (const raw of d?.author_alternative_name ?? []) {
+    const alt = typeof raw === "string" ? raw.trim() : "";
+    if (!alt || !inLatin(alt) || alt.includes(",")) continue;
+    const at = spelled.get(alt.toLowerCase()) ?? { n: 0, as: null };
+    at.n++;
+    if (!at.as && /^[A-Z\u00C0-\u00DE][a-z\u00DF-\u024F]+(?:[ -][A-Z\u00C0-\u00DE][a-z\u00DF-\u024F]+){0,3}$/.test(alt)) at.as = alt;
+    spelled.set(alt.toLowerCase(), at);
+  }
+  let best: { n: number; as: string | null } | null = null;
+  spelled.forEach((v) => {
+    if (v.as && (!best || v.n > best.n)) best = v;
+  });
+  return (best as { as: string | null } | null)?.as ?? null;
+}
+
+// Is this the author's book? By surname, in any spelling on file; null when
+// the file holds only letters we can't compare.
+const nameWords = (s: string) => normTitle(s.replace(/[:(]/g, " ")).split(" ").filter((w) => w && !/^(jr|sr|ii|iii|phd|md)$/.test(w));
+function byAuthor(d: Doc, author: string): boolean | null {
+  const last = nameWords(author).pop();
+  const known = [...(d.author_name ?? []), ...(d.author_alternative_name ?? [])].filter((n) => typeof n === "string" && LETTER.test(n));
+  if (!last || !known.length) return null;
+  return known.some((n) => nameWords(n).includes(last));
+}
+
+// The search's best match: same title (normalized, under any name it was
+// published by) with a cover, nearest in year when the card has one; never
+// a different book with a cover, nor another author's of the same name.
+// S46 — among those, the one people read: "Moby Dick" is Melville's novel,
+// not a comic of it that the search happened to list first. S50 — readers'
+// lists decide it ("The Alchemist" is Coelho's, 11,004 lists to 768, though
+// Jonson's play has more editions); editions settle a tie.
 export function pickDoc(docs: Doc[], q: BookQuery): Doc | null {
   const want = normTitle(q.title);
-  const same = docs.filter((d) => typeof d.title === "string" && normTitle(d.title) === want);
-  const covered = same.filter((d) => Number.isInteger(d.cover_i) && (d.cover_i as number) > 0);
+  let same = docs.filter((d) => workNamed(d, want) || editionNamed(d, want));
+  if (q.author?.trim()) {
+    const by = same.map((d) => byAuthor(d, q.author as string));
+    const sure = same.filter((_, i) => by[i] === true);
+    same = sure.length ? sure : same.filter((_, i) => by[i] === null);
+    // Only a study guide carries the exact name (4 readers), while the
+    // author's own book, which the search put first, is filed under its
+    // other one: Sorcerer's Stone / Philosopher's Stone, 26,098 readers.
+    const top = docs[0];
+    if (sure.length && !same.includes(top) && byAuthor(top, q.author) === true && readers(top) > 100 * Math.max(1, ...sure.map(readers))) same = [top];
+  }
+  const covered = same.filter((d) => isId(d.cover_i) || isId(edition(d)?.cover_i));
   if (covered.length === 0) return same[0] ?? null;
   if (q.year) {
     const near = covered.filter((d) => d.first_publish_year && Math.abs(d.first_publish_year - (q.year as number)) <= 1);
-    if (near.length) return mostEditions(near);
+    if (near.length) return mostRead(near);
   }
-  return mostEditions(covered);
+  return mostRead(covered);
 }
 
-const mostEditions = (docs: Doc[]): Doc =>
-  docs.reduce((a, b) => ((b.edition_count ?? 0) > (a.edition_count ?? 0) ? b : a));
+const readers = (d: Doc) => d.readinglog_count ?? 0;
+const mostRead = (docs: Doc[]): Doc =>
+  docs.reduce((a, b) => ((readers(b) - readers(a) || (b.edition_count ?? 0) - (a.edition_count ?? 0)) > 0 ? b : a));
 
-const coverOf = (d: Doc | null) =>
-  d && Number.isInteger(d.cover_i) && (d.cover_i as number) > 0 ? `${COVERS}/id/${d.cover_i}-M.jpg` : null;
+const coverById = (n: unknown) => (isId(n) ? `${COVERS}/id/${n}-M.jpg` : null);
 
-async function get(url: string, init: RequestInit = {}): Promise<Response | null> {
+async function get(url: string, init: RequestInit = {}, waitMs = WAIT_MS): Promise<Response | null> {
   const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), WAIT_MS);
+  const t = setTimeout(() => ctl.abort(), waitMs);
   try {
     return await fetch(url, {
       ...init,
@@ -114,53 +209,62 @@ async function get(url: string, init: RequestInit = {}): Promise<Response | null
 
 const EDITION = /^OL\d+M$/;
 
-// S47 — a book's cover_i can be any of its editions': Moby-Dick's was a
-// French comic's, however right the book itself was. When that edition
-// says it isn't in English and Open Library offers an English one with a
-// cover, that cover is used. Anything unanswered keeps cover_i.
-async function englishCover(doc: Doc): Promise<string | null> {
+// The cover a reader here would know it by.
+// S50 — a book found by its English name but filed under another ("Män som
+// hatar kvinnor") wears that English edition's cover.
+// S47 — otherwise cover_i can still be any edition's: Moby-Dick's was a
+// French comic's, however right the book itself was. When that edition says
+// it isn't in English and Open Library offers an English one with a cover,
+// that cover is used. Anything unanswered keeps cover_i.
+async function coverFor(doc: Doc, want: string, waitMs: number): Promise<string | null> {
+  const own = coverById(doc.cover_i);
+  const best = englishEdition(doc);
+  const bestCover = coverById(best?.cover_i);
+  if (bestCover && (!own || !workNamed(doc, want))) return bestCover;
   const from = doc.cover_edition_key ?? "";
-  const best = (doc.editions?.docs ?? []).find((e) => Array.isArray(e.language) && e.language.includes("eng"));
   const key = (best?.key ?? "").replace(/^\/books\//, "");
-  if (!EDITION.test(from) || !EDITION.test(key) || key === from) return null;
-  const r = await get(`https://openlibrary.org/books/${from}.json`);
+  if (!own || !EDITION.test(from) || !EDITION.test(key) || key === from) return own ?? coverById(edition(doc)?.cover_i);
+  const r = await get(`https://openlibrary.org/books/${from}.json`, {}, waitMs);
   const data = r?.ok ? await r.json().catch(() => null) : null;
   const langs: unknown[] = Array.isArray(data?.languages) ? data.languages.map((l: any) => l?.key) : [];
-  if (!langs.length || langs.includes("/languages/eng")) return null;
+  if (!langs.length || langs.includes("/languages/eng")) return own;
+  if (bestCover) return bestCover;
   const url = `${COVERS}/olid/${key}-M.jpg`;
-  const has = await get(`${url}?default=false`, { method: "HEAD" });
-  return has?.ok ? url : null;
+  const has = await get(`${url}?default=false`, { method: "HEAD" }, waitMs);
+  return has?.ok ? url : own;
 }
 
-export async function lookupBook(q: BookQuery, now = Date.now()): Promise<BookCover> {
+export async function lookupBook(q: BookQuery, now = Date.now(), waitMs = WAIT_MS): Promise<BookCover> {
   const key = `${normTitle(q.title)}|${normTitle(q.author ?? "")}|${cleanIsbn(q.isbn) ?? ""}|${q.year ?? ""}`;
   const hit = cache.get(key);
   if (hit && now - hit.at < (hit.value.coverUrl ? HIT_TTL : MISS_TTL)) return hit.value;
 
-  const [isbnUrl, searchUrl] = (() => {
-    const u = bookLookupUrls(q);
-    return u.length === 2 ? u : [null, u[0]];
-  })();
+  const urls = bookLookupUrls(q);
+  const isbnUrl = cleanIsbn(q.isbn) ? (urls.shift() as string) : null;
   let coverUrl: string | null = null;
   let author: string | null = q.author?.trim() || null;
   let found = false;
   if (isbnUrl) {
-    const r = await get(isbnUrl, { method: "HEAD" });
+    const r = await get(isbnUrl, { method: "HEAD" }, waitMs);
     if (r?.ok) {
       coverUrl = isbnUrl.replace("?default=false", "");
       found = true;
     }
   }
   if (!coverUrl || !author) {
-    const r = await get(searchUrl as string);
-    const data = r?.ok ? await r.json().catch(() => null) : null;
-    const doc = pickDoc(Array.isArray(data?.docs) ? data.docs : [], q);
-    if (doc) found = true;
-    if (!coverUrl && doc) coverUrl = (coverOf(doc) && (await englishCover(doc))) || coverOf(doc);
-    if (!author && Array.isArray(doc?.author_name) && typeof doc!.author_name![0] === "string") author = doc!.author_name![0];
-    if (!r || !r.ok) {
+    let doc: Doc | null = null;
+    for (const url of urls) {
+      const r = await get(url, {}, waitMs);
       // An outage is not a miss: don't remember it.
-      return { coverUrl, author, found, outage: true };
+      if (!r || !r.ok) return { coverUrl, author, found, outage: true };
+      const data = await r.json().catch(() => null);
+      doc = pickDoc(Array.isArray(data?.docs) ? data.docs : [], q);
+      if (doc) break;
+    }
+    if (doc) {
+      found = true;
+      if (!coverUrl) coverUrl = await coverFor(doc, normTitle(q.title), waitMs);
+      if (!author) author = authorName(doc);
     }
   }
   const value = { coverUrl, author, found };

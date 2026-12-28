@@ -25,7 +25,9 @@ export const isBookRow = (row: SnapshotRow) => {
   return c === "books" || c === "book";
 };
 
-const OL_COVER = /^https:\/\/covers\.openlibrary\.org\/b\/(id|isbn)\/[0-9A-Za-z]+-[SML]\.jpg$/;
+// S50 — `olid` too: an English edition's cover (S47) comes under that name,
+// and a shared card was throwing it away.
+const OL_COVER = /^https:\/\/covers\.openlibrary\.org\/b\/(id|isbn|olid)\/[0-9A-Za-z]+-[SML]\.jpg$/;
 
 function storedOf(row: SnapshotRow): BookView | null {
   const book = (row.providers as { book?: { author?: unknown } } | null | undefined)?.book;

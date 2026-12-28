@@ -43,7 +43,7 @@ import { chooseMediaReks, guardTaste } from "../../../src/lib/mediaReks";
 import { normalizeTitle } from "../../../src/lib/tmdbVerify";
 import { withRekTokens } from "../../../src/lib/rekTokens";
 import { goToCategoryFor } from "../../../src/lib/goToCategory";
-import { lookupBook } from "../../../src/lib/openLibrary";
+import { WAIT_TYPED_MS, lookupBook } from "../../../src/lib/openLibrary";
 import { dropComparingSentences, dropComparingWineSentences } from "../../../src/lib/standaloneLine";
 import { recordServer } from "../../../src/lib/measure";
 import { parseWithRetry } from "../../../src/lib/parseRetry";
@@ -361,12 +361,13 @@ async function handleBackfill(backfill: any): Promise<Response> {
       }` + (priorBlock ? `\n${priorBlock}` : "");
   // S35 — an unparsed reply is asked again once, silently
   // (src/lib/parseRetry.ts); only a second miss is the failed backfill.
+  const ofBooks = mode !== "uses" && goToCategoryFor(item.category) === "books";
   const backfillCall = () =>
     llmCall({
       step: "snap",
       temperature: 0.7,
       maxTokens: 300,
-      system: buildBackfillPrompt(mode),
+      system: ofBooks ? withBookAuthor(buildBackfillPrompt(mode)) : buildBackfillPrompt(mode),
       user: backfillUser,
     });
   const backfillRead = await parseWithRetry(
@@ -408,6 +409,7 @@ async function handleBackfill(backfill: any): Promise<Response> {
     name: rek.name,
     description: typeof rek.description === "string" ? rek.description : "",
     category: rekCategory || undefined,
+    ...(ofBooks ? bookAuthorOf(rek) : {}),
   };
 
   // S1.5 — a backfill that invented its one title is worse than an empty
@@ -772,6 +774,19 @@ const CHAIN_SET_SHAPE =
   "Each rek carries its OWN category — a short lowercase label for what that rek IS (e.g. scotch, bourbon, wine), which may differ from the detected item's category.\n" +
   'Return JSON only, in this exact shape: { "reks": [ { "name": string, "description": string, "category": string } ] } — exactly 5 items.';
 
+// S50 — a set of books names each one's author too: the card shows it at
+// once, and the cover is that author's book. The shape only; the voice and
+// the rules are every other set's.
+const withBookAuthor = (prompt: string): string => {
+  const out = prompt.replace(/("reks?": (?:\[ )?\{ "name": string, )/, '$1"author": string, ');
+  if (out === prompt) throw new Error("reksnap: book shape drifted");
+  return out;
+};
+const bookAuthorOf = (r: unknown): { author: string } | Record<string, never> => {
+  const a = (r as { author?: unknown } | null)?.author;
+  return typeof a === "string" && a.trim() ? { author: a.replace(/\s+/g, " ").trim().slice(0, 120) } : {};
+};
+
 const buildChainSteerPrompt = (mode: string) => {
   const voice = mode === "uses" ? USES_VOICE : DIFFERENTIATOR_VOICE;
   return (
@@ -1103,8 +1118,9 @@ async function handleChain(chain: any): Promise<Response> {
     chain?.standalone === true &&
     mode !== "uses" &&
     goToCategoryFor(kind === "steer" ? chainedCategory || category : category) !== null;
+  const ofBooks = mode !== "uses" && goToCategoryFor(kind === "steer" ? chainedCategory || category : category) === "books";
 
-  const system =
+  const prompt =
     kind === "steer"
       ? standalone
         ? buildStandaloneChainSteerPrompt(mode)
@@ -1112,6 +1128,7 @@ async function handleChain(chain: any): Promise<Response> {
       : standalone
       ? buildStandaloneChainRerollPrompt(mode)
       : buildChainRerollPrompt(mode);
+  const system = ofBooks ? withBookAuthor(prompt) : prompt;
 
   // S33 (Brad, 2026-10-31) — a reply that doesn't parse is retried once,
   // silently; only a second miss shows the failure line. Both attempts
@@ -1142,7 +1159,7 @@ async function handleChain(chain: any): Promise<Response> {
 
   const raw: RawRek[] = Array.isArray(parsed?.reks) ? parsed.reks : [];
   const seen = new Set<string>();
-  const reks: { name: string; description: string; category?: string }[] = [];
+  const reks: { name: string; description: string; category?: string; author?: string }[] = [];
   for (const r of raw) {
     if (!r || typeof r.name !== "string" || !r.name.trim()) continue;
     const key = normalize(r.name);
@@ -1157,6 +1174,7 @@ async function handleChain(chain: any): Promise<Response> {
         (typeof r.category === "string" ? normalize(r.category) : "") ||
         category ||
         undefined,
+      ...(ofBooks ? bookAuthorOf(r) : {}),
     });
     if (reks.length === 5) break;
   }
@@ -1519,7 +1537,7 @@ async function handleTypedBook(typed: any): Promise<Response> {
 
   // Both at once: is it a real book, and its card's text.
   const [found, short] = await Promise.all([
-    lookupBook({ title: book.name, author: book.author }).catch(() => null),
+    lookupBook({ title: book.name, author: book.author }, Date.now(), WAIT_TYPED_MS).catch(() => null),
     writeBookShort(book.name, book.author),
   ]);
   // Open Library not answering isn't a "no"; its clear "no" is, unless the
@@ -1539,7 +1557,8 @@ async function handleTypedBook(typed: any): Promise<Response> {
   console.info("[typed-anchor] book by name", { name: book.name, known, openLibrary: !!found?.found });
   return Response.json(
     {
-      detected_item: { name: book.name, description: short, category: "books" },
+      // S50 — the author rides along, so the card says it at once.
+      detected_item: { name: book.name, description: short, category: "books", author: book.author ?? found?.author ?? null },
       ...(token ? { detected_item_token: token } : {}),
       mode: "similar",
       results: { similar: [], uses: [], alternatives: [] },

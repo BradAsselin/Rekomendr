@@ -143,6 +143,15 @@ export function noteWineRejected(name: string) {
   writeVisit(v);
 }
 
+// S50 — "Not for me · Undo": the visit forgets the no. The bottle stays
+// among the ones shown.
+export function unnoteWineRejected(name: string) {
+  const v = readVisit();
+  const k = name.trim().toLowerCase();
+  const rejected = v.rejected.filter((n) => n.trim().toLowerCase() !== k);
+  if (rejected.length !== v.rejected.length) writeVisit({ ...v, rejected });
+}
+
 // ---------------------------------------------------------------------------
 // The favorite
 // ---------------------------------------------------------------------------

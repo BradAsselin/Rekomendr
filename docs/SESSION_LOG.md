@@ -970,3 +970,37 @@ New `validate-s49-wine-ask` 29/29 and `pw-s49-wine-ask` 20/20; all 71 suites, te
 No env, SQL or migration changes.
 
 **§0 check: consistent.** The words typed get the lane's best answer, priced, sooner on screen.
+
+## Session 50 — Wine on the Movies/TV card, and the Books check — 2026-12-28 — branch auto/s50-wine-cards-and-books (cloud session)
+
+**Brief (Brad, in chat):** "Change the wine cards to match movies and TV and you should check books while you're at it."
+
+### WINE CARDS
+- Every wine card (search, shelf, named bottle, the ones kept above the list) is the D2 card: ☆ · Save · ×, swipe left and right, one Undo toast. The price is the line under the name; the taste bars stay under the words. A named bottle has ☆ · Save, never ×. No thumbs, no "#1".
+- The star stays wine's one go-to (S8).
+- A wine search kept in Recent from before Session 49 reopens on these cards, with no request. Such a set has no prices or bars: none were ever written.
+
+### FOUND AND FIXED ON THE WAY
+- **A wine saved on a wine card never reached the Saved list** (snaps and named bottles since S17; every wine search since S49, which is on main and not yet promoted). Save and × now write `user_likes` as Movies do.
+- **Undo was half an undo, in every category:** the card came back but the snap lane's own dislike row stood, so the title or wine stayed off later sets. `/api/signals/undo` now takes back both rows, under the same limits, and waits for both writes; a wine also leaves the visit's no list.
+
+### THE BOOKS CHECK (live app, then code)
+Right: typed titles open the right book in 3–5 s, first card in 4–6 s and five in 11–18 s, details, Read it, chips, More like this, × and Undo. Wrong, and fixed:
+- **"Moby-Dick (2026)", "A Study in Scarlet (2026)":** any year before 1900 became this year. A book keeps its own year (1000 on); an unknown one shows none, on films and shows too.
+- **Wrong author or cover on translated books:** Open Library's title search only knows a translated book by its first name. "The Girl with the Dragon Tattoo" said Denise Mina (a comic); "The Alchemist" would have said Ben Jonson. The lookup now matches any name a book was published under, takes the one most readers keep, and never shows another author's cover. 23 of 24 hard titles right against the live site by title alone; the 24th (Sorcerer's Stone) is right with its author.
+- **The author now comes with the pick** (search, a typed book and its five), so it's there before the cover and picks the right book. One JSON field in the prompt, Books only; no wording changed.
+- **Missing covers:** the lookup gave up at 4 s and Open Library took 2.4–6.7 s that day. It waits 9 s now, holding nothing back; under a typed book each cover lands by itself.
+- **S47's English covers never ran live:** Open Library sends no editions unless the work's key is asked for. It is now. A shared card was also refusing that kind of cover address.
+- **"A army doctor", "a American businessman":** three of ten cards. `src/lib/articles.ts` fixes a/an on the way out, every snap-lane line and every search card.
+
+### FOR BRAD (wording, not changed)
+- All five More like this closes began "You'll be …", and nearly every typed book's last sentence begins "You'll catch yourself …", though the rule says no two alike. The rule's own example is a "You'll catch yourself" line.
+- The five under a typed book use the snap voice's clipped third sentence ("Fast and snarky, with …"), not the Books cards' voice.
+
+### TESTS
+New `validate-s50-wine-cards-books` 33/33 and `pw-s50-wine-books` 26/26; every suite and 14 browser suites pass on the production build (pw-s29's logo is 5 px off here without the iPhone font, the same on main). s12a, s16b, s18b, s31, s42, s43, s44 and s47 pinned lines that changed on purpose. Not run: a snapped book photo; pw-s31/s32/s33 (live TMDb).
+
+### PROMOTION
+No env, SQL or migration changes. Promote this with Session 49, not before it.
+
+**§0 check: consistent.** One card to learn, a save that stays saved, and a book that is the book.

@@ -14,6 +14,7 @@
 
 import { jsonText, llmCall } from "./llm";
 import { parseWithRetry } from "./parseRetry";
+import { fixArticles } from "./articles";
 
 export const SHORT_RULES = `- For Movies, TV Shows, and Books: short is exactly three sentences, one job each — EQUAL care on all three; no sentence is the garnish.
 - THE PRIME RULE, all three sentences: TELL THE STORY — never a summary OF the story. The blurb tells me the story; it never tells me about it. The premise's own specifics — numbers, deadlines, objects, places — appear in the sentences themselves; if the premise has a number or a named rule, it appears VERBATIM ('45 days', 'chosen the lobster' — never 'a time limit', 'an animal of their choosing').
@@ -95,7 +96,7 @@ async function write(key: "short" | "long", system: string, user: string): Promi
   const call = () => llmCall({ step: "lines", temperature: 0.7, maxTokens: 500, system, user, schema: schemaFor(key) });
   const read = await parseWithRetry(`book-${key}`, {}, call, call, (t) => JSON.parse(jsonText(t)));
   const text = read.ok ? (read.value as Record<string, unknown> | null)?.[key] : null;
-  return typeof text === "string" && text.trim() ? text.trim() : null;
+  return typeof text === "string" && text.trim() ? fixArticles(text.trim()) : null;
 }
 
 const named = (name: string, author?: string | null) => `Book: ${name}${author ? `\nAuthor: ${author}` : ""}`;

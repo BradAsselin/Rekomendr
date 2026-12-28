@@ -104,17 +104,17 @@ const ask = async (r, wineVisit = {}) => {
 
   say("\n2. The cover");
   const COMIC = { title: "Moby Dick", author_name: ["Herman Melville"], cover_i: 11, edition_count: 700, cover_edition_key: "OL1M", editions: { docs: [{ key: "/books/OL2M", language: ["eng"] }] } };
-  const S = "https://openlibrary.org/search.json?title=";
+  const S = "https://openlibrary.org/search.json?q=title%3A%28"; // S50: the titles below in small letters, as asked
   const EN = "https://covers.openlibrary.org/b/olid/OL2M-M.jpg";
   const look = async (title, more) => { urls = []; books = more; return (await ol.lookupBook({ title })).coverUrl; };
-  check("a French edition's cover gives way to an English one", await look("Moby Dick", { [S + "Moby+Dick"]: { docs: [COMIC] }, "https://openlibrary.org/books/OL1M.json": { languages: [{ key: "/languages/fre" }] }, [EN]: true }), EN);
+  check("a French edition's cover gives way to an English one", await look("Moby Dick", { [S + "moby+dick"]: { docs: [COMIC] }, "https://openlibrary.org/books/OL1M.json": { languages: [{ key: "/languages/fre" }] }, [EN]: true }), EN);
   check("only the title went out", urls.map((u) => /melville|anon_/i.test(u)), urls.map(() => false));
   const ID = "https://covers.openlibrary.org/b/id/11-M.jpg";
-  const t = (title) => ({ [S + title]: { docs: [{ ...COMIC, title }] } });
+  const t = (title) => ({ [S + title.toLowerCase()]: { docs: [{ ...COMIC, title }] } });
   check("an English edition's cover stays", await look("Dune", { ...t("Dune"), "https://openlibrary.org/books/OL1M.json": { languages: [{ key: "/languages/eng" }] }, [EN]: true }), ID);
   check("no language on record: stays", await look("Emma", { ...t("Emma"), "https://openlibrary.org/books/OL1M.json": {}, [EN]: true }), ID);
   check("the English edition has no cover: stays", await look("Ulysses", { ...t("Ulysses"), "https://openlibrary.org/books/OL1M.json": { languages: [{ key: "/languages/ger" }] } }), ID);
-  check("Open Library sends no edition facts: stays, one request", [await look("Beloved", { [S + "Beloved"]: { docs: [{ title: "Beloved", cover_i: 11 }] } }), urls.length], [ID, 1]);
+  check("Open Library sends no edition facts: stays, one request", [await look("Beloved", { [S + "beloved"]: { docs: [{ title: "Beloved", cover_i: 11 }] } }), urls.length], [ID, 1]);
 
   say(`\n${pass} passed, ${fail} failed`);
   fs.rmSync(OUT, { recursive: true, force: true });

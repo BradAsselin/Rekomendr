@@ -218,6 +218,27 @@ export function formatPrice(
   return `about $${Math.round(price)}`;
 }
 
+// What a wine card says in words beside its taste bars: the price (read off
+// this shelf, or "about" when estimated), the shelf talker, the staff pick.
+export function wineFactWords(
+  info: Pick<WineRekInfo, "price" | "priceSource" | "talkerPoints" | "talkerSource" | "staffPick"> & { offShelf?: boolean }
+): string[] {
+  const price = formatPrice(info.price, info.priceSource);
+  return [
+    price
+      ? info.priceSource === "tag"
+        ? `${price} on this shelf`
+        : info.offShelf
+          ? `${price} · not on this shelf`
+          : price
+      : info.offShelf
+        ? "Not on this shelf"
+        : null,
+    info.talkerPoints != null ? `${info.talkerPoints} pts${info.talkerSource ? `, ${info.talkerSource}` : ""} (on shelf)` : null,
+    info.staffPick ? "Staff pick at this store" : null,
+  ].filter((w): w is string => !!w);
+}
+
 // ---------------------------------------------------------------------------
 // Names. A label read off a shelf ("Cannonball Cabernet"), the model's name
 // for a rek ("Cannonball Cabernet Sauvignon 2021") and a thumbed-down name
