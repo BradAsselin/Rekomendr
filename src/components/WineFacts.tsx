@@ -12,7 +12,7 @@
 
 import React from "react";
 
-import { formatPrice, shortWineName, type WineRekInfo } from "../lib/wineShelf";
+import { shortWineName, wineFactWords, type WineRekInfo } from "../lib/wineShelf";
 
 type BarProps = {
   left: string;
@@ -59,38 +59,29 @@ type Props = {
   // S26b — the ring is the Compare to reference; "your" only when that
   // reference is the starred go-to (the movie rule). Default: your.
   refIsGoTo?: boolean;
+  // S50 — the wine card says the price in its facts line, under the name.
+  barsOnly?: boolean;
 };
 
-const WineFacts: React.FC<Props> = ({ info, favorite, isFavorite, refIsGoTo = true }) => {
-  const price = formatPrice(info.price, info.priceSource);
-  const priceLine = price
-    ? info.priceSource === "tag"
-      ? `${price} on this shelf`
-      : info.offShelf
-        ? `${price} · not on this shelf`
-        : price
-    : info.offShelf
-      ? "Not on this shelf"
-      : null;
-  const talker =
-    info.talkerPoints != null
-      ? `${info.talkerPoints} pts${info.talkerSource ? `, ${info.talkerSource}` : ""} (on shelf)`
-      : null;
+const WineFacts: React.FC<Props> = ({ info, favorite, isFavorite, refIsGoTo = true, barsOnly }) => {
+  const words = barsOnly ? [] : wineFactWords(info);
   const showBars = info.dry != null || info.body != null;
   const favDry = !isFavorite && favorite?.dry != null ? favorite.dry : null;
   const favBody = !isFavorite && favorite?.body != null ? favorite.body : null;
   const favShort = favorite ? shortWineName(favorite.name) : "";
   const favLabel = favorite ? (refIsGoTo ? `Your ${favShort}` : favShort) : undefined;
 
-  if (!priceLine && !talker && !info.staffPick && !showBars) return null;
+  if (!words.length && !showBars) return null;
 
   return (
-    <div className="mb-1 space-y-1">
-      {(priceLine || talker || info.staffPick) && (
+    <div className={barsOnly ? "mb-1 mt-2" : "mb-1 space-y-1"}>
+      {words.length > 0 && (
         <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[14px] text-gray-900">
-          {priceLine && <span className="font-medium">{priceLine}</span>}
-          {talker && <span>{talker}</span>}
-          {info.staffPick && <span>Staff pick at this store</span>}
+          {words.map((w, i) => (
+            <span key={w} className={i === 0 ? "font-medium" : undefined}>
+              {w}
+            </span>
+          ))}
         </div>
       )}
       {showBars && (

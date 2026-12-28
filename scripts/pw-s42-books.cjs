@@ -98,7 +98,7 @@ const pickCategory = async (page, c) => {
     check("no tag line above the title (Movies/TV have none)", await page.getByText("Mystery • Cozy").count(), 0);
     check("+ More like this and Show details on the card", [await first.getByText("+ More like this").count(), await first.getByText("Show details").count()], [1, 1]);
     check("the pill reads Read it, labeled Mark as read", [(await first.getByTestId("watched").innerText()).trim(), await first.getByTestId("watched").getAttribute("aria-label")], ["Read it", "Mark as read"]);
-    check("the cover lookup sent each book's title (and year, kept on the server) only", log.covers.flatMap((b) => b.items.map((i) => Object.keys(i).sort().join(","))).every((k) => k === "title,year"), true);
+    check("the cover lookup sent each book's title and author (and year, kept on the server) only", log.covers.flatMap((b) => b.items.map((i) => Object.keys(i).sort().join(","))).every((k) => k === "author,title,year"), true);
     const noCover = page.locator("div.rounded-2xl", { has: page.getByText("No Cover Here (2016)") }).last();
     check("a miss keeps the poster placeholder (no image, same box)", [await noCover.locator("img[data-poster]").count(), await noCover.locator("div.h-\\[114px\\]").count()], [0, 1]);
     await page.screenshot({ path: "test_s42_books.png" });

@@ -303,8 +303,8 @@ const ResultsV4: React.FC<ResultsProps> = ({
   }, [tmdbLane, category, reks, trail]);
 
   // S42 — a book card's cover and author (Open Library, through
-  // /api/covers): the title only goes out (the cards carry no author or
-  // ISBN); the year stays here and only picks between editions. One
+  // /api/covers): the title goes out, and the author the search named (S50);
+  // the year stays here and only picks between editions. One
   // batched read per set, landing by id; a replaced set's late answer is
   // dropped (epoch). A miss keeps the placeholder and no facts line.
   const coversAskedRef = useRef(new Set<number>());
@@ -317,7 +317,7 @@ const ResultsV4: React.FC<ResultsProps> = ({
     void fetch("/api/covers", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ items: need.map((r) => ({ title: r.title, year: r.year || null })) }),
+      body: JSON.stringify({ items: need.map((r) => ({ title: r.title, author: r.facts?.[0] ?? null, year: r.year || null })) }),
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -911,7 +911,7 @@ const ResultsV4: React.FC<ResultsProps> = ({
         title={rek.title}
         getSnapshot={() =>
           tmdbCardSnapshot(
-            { title: rek.title, year: rek.year, category: shareLane },
+            { title: rek.title, year: rek.year || null, category: shareLane },
             getAnonymousClientId(),
             postJson
           )
@@ -1158,7 +1158,7 @@ const ResultsV4: React.FC<ResultsProps> = ({
                       )
                     }
                     title={rek.title}
-                    year={rek.year}
+                    year={rek.year || undefined}
                     markerLine={d2 ? rek.resurfacedNote : rek.resurfacedNote ?? rek.screenNote}
                     layout={d2 ? "d2" : "classic"}
                     poster={d2 ? posterFor(rek) : undefined}
@@ -1223,7 +1223,7 @@ const ResultsV4: React.FC<ResultsProps> = ({
                   d2 ? undefined : <DescriptorLine rek={rek} category={toRekCategory(category)} />
                 }
                 title={rek.title}
-                year={rek.year}
+                year={rek.year || undefined}
                 /* S1 — set by the engine on the freshness slot only, and
                    only when that slot landed on a real past like. S17: not
                    on the D2 card (it lived beside the Shortlist strip, which

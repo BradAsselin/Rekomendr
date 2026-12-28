@@ -970,3 +970,77 @@ New `validate-s49-wine-ask` 29/29 and `pw-s49-wine-ask` 20/20; all 71 suites, te
 No env, SQL or migration changes.
 
 **§0 check: consistent.** The words typed get the lane's best answer, priced, sooner on screen.
+
+## Session 50 — Wine on the Movies/TV card, and the Books check — 2026-12-28 — branch auto/s50-wine-cards-and-books (cloud session)
+
+**Brief (Brad, in chat):** "Change the wine cards to match movies and TV and you should check books while you're at it."
+
+### WINE CARDS
+- Every wine card (search, shelf, named bottle, the ones kept above the list) is the D2 card: ☆ · Save · ×, swipe left and right, one Undo toast. The price is the line under the name; the taste bars stay under the words. A named bottle has ☆ · Save, never ×. No thumbs, no "#1".
+- The star stays wine's one go-to (S8).
+- A wine search kept in Recent from before Session 49 reopens on these cards, with no request. Such a set has no prices or bars: none were ever written.
+
+### FOUND AND FIXED ON THE WAY
+- **A wine saved on a wine card never reached the Saved list** (snaps and named bottles since S17; every wine search since S49, live since PR #148 that afternoon). Save and × now write `user_likes` as Movies do.
+- **Undo was half an undo, in every category:** the card came back but the snap lane's own dislike row stood, so the title or wine stayed off later sets. `/api/signals/undo` now takes back both rows, under the same limits, and waits for both writes; a wine also leaves the visit's no list.
+
+### THE BOOKS CHECK (live app, then code)
+Right: typed titles open the right book in 3–5 s, first card in 4–6 s and five in 11–18 s, details, Read it, chips, More like this, × and Undo. Wrong, and fixed:
+- **"Moby-Dick (2026)", "A Study in Scarlet (2026)":** any year before 1900 became this year. A book keeps its own year (1000 on); an unknown one shows none, on films and shows too.
+- **Wrong author or cover on translated books:** Open Library's title search only knows a translated book by its first name. "The Girl with the Dragon Tattoo" said Denise Mina (a comic); "The Alchemist" would have said Ben Jonson. The lookup now matches any name a book was published under, takes the one most readers keep, and never shows another author's cover. 23 of 24 hard titles right against the live site by title alone; the 24th (Sorcerer's Stone) is right with its author.
+- **The author now comes with the pick** (search, a typed book and its five), so it's there before the cover and picks the right book. One JSON field in the prompt, Books only; no wording changed.
+- **Missing covers:** the lookup gave up at 4 s and Open Library took 2.4–6.7 s that day. It waits 9 s now, holding nothing back; under a typed book each cover lands by itself.
+- **S47's English covers never ran live:** Open Library sends no editions unless the work's key is asked for. It is now. A shared card was also refusing that kind of cover address.
+- **"A army doctor", "a American businessman":** three of ten cards. `src/lib/articles.ts` fixes a/an on the way out, every snap-lane line and every search card.
+
+### FOR BRAD (wording, not changed)
+- All five More like this closes began "You'll be …", and nearly every typed book's last sentence begins "You'll catch yourself …", though the rule says no two alike. The rule's own example is a "You'll catch yourself" line.
+- The five under a typed book use the snap voice's clipped third sentence ("Fast and snarky, with …"), not the Books cards' voice.
+
+### TESTS
+New `validate-s50-wine-cards-books` 33/33 and `pw-s50-wine-books` 26/26; every suite and 14 browser suites pass on the production build (pw-s29's logo is 5 px off here without the iPhone font, the same on main). s12a, s16b, s18b, s31, s42, s43, s44 and s47 pinned lines that changed on purpose. The new Books reply was run once against the real AI (right authors; the Odyssey's -700 shows no year). Not run: the preview itself (it needs a Vercel sign-in), a snapped book photo, pw-s31/s32/s33 (live TMDb).
+
+### PROMOTION
+No env, SQL or migration changes. Sessions 47–49 went live the same afternoon (PR #148).
+
+**§0 check: consistent.** One card to learn, a save that stays saved, and a book that is the book.
+
+## Session 51 — Book endings stop repeating — 2026-12-28 — branch auto/s51-book-endings (cloud session)
+
+**Brief (Brad, in chat):** "Yes change the book writing instructions we worked on tuning that out of the other lanes." (VOICE, his OK given; he merges.)
+
+### COUNTED FIRST (live app, real AI)
+| | Before | After |
+|---|---|---|
+| Closes opening "You'll…" (typed books, searches) | 18 of 30 | 0 of 46 |
+| "catch yourself" / "find yourself" anywhere (same) | 12 of 30 | 0 of 46 |
+| "Slow and cold, with…" (the five under a typed book) | 14 of 15 | 0 of 20 |
+
+### WHY IT HAPPENED
+- The rule said no two closes alike, but its own model blurb closed on "You'll catch yourself". The July rule holds: examples outrank rules.
+- A typed book is one card: it had no set to differ from, so it took the favorite every time.
+- The five under a typed book, a card's More like this and a replacement were still in the photo lane's voice, whose third sentence is a tone line.
+
+### THE CHANGE
+- `src/lib/bookClose.ts`, one copy, read by every writer of a book's short text. Still the simulation close (inside the reading). Five ways in: a moment, a changed ordinary thing, the pace, the clock or house, the argument it starts. Each card is given its own, by its place in the set or by its title when it stands alone; a lone card's prompt holds only that one.
+- The five under a typed book, More like this and × replacements now use the Books voice (`bookSetVoice`).
+- **Two guarantees:** a sentence carrying six words in a row of our own examples comes off the card; a stub ("Placeholder.", "Skip.") is no card.
+- Movies, TV and Wine prompts are byte-for-byte unchanged. Sentences 1 and 2, the banned list and Show details are too.
+
+### TRIED AND THROWN OUT (each run on the real AI, 20 to 76 closes)
+1. The book as the subject of the sentence: varied, but it told ABOUT the book ("The book is narrated in…"), against the Prime Rule.
+2. Loose examples: "for about a week" in three of four, "Two people can finish it the same weekend…" in ten of 76, three examples copied whole in 36.
+3. "The reader winces…" four times in one set, once "You" stopped opening the line: one clause fixed it.
+4. What worked: each example tied to its own made-up novel. Copied whole: none in 76; half of one in the next 36, hence the guarantee.
+
+### FOUND, NOT FIXED
+- **Books can be invented.** Nothing checks a searched book is real, as TMDb does for films. "a heist story" gave "Ocean's Eleven Style: The Score" on the live app, and others like it on each run; one more turned up in "something funny". Open Library now gives a reliable yes or no (S50), at 2–7 s a book.
+- A book snapped from its cover, and its first five, still come from the photo read's voice.
+
+### TESTS
+New `validate-s51-book-endings` 21/21; every suite, tsc, lint and build pass, with the five Books browser suites. The built app's search prompt was compared with the measured one: identical. Pins moved on purpose: s15, s16b, s31, s32, s33, s42, s45, s46, s50. About 200 test calls went to the live AI under `anon_agent_s51_voice`.
+
+### PROMOTION
+No env, SQL or migration changes. Session 50 (#149) is on main and not promoted; the two can go together.
+
+**§0 check: consistent.** Five cards that each say their own thing are easier to choose between.

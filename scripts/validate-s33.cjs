@@ -188,7 +188,7 @@ const clean = (n) => ({ name: n, description: `A detective takes a case ${n}. Th
     alone.system.includes("Media sentence 2 — the complication"),
     alone.system.includes("DIFFERENTIATOR RULE — this line ALONE owns the sentence count"),
   ], [true, true, true, true]);
-  check("TV and Books re-rolls with the flag are standalone too", [tvAlone.system.includes(S3_NEW), bookAlone.system.includes(S3_NEW)], [true, true]);
+  check("TV and Books re-rolls with the flag are standalone too", [tvAlone.system.includes(S3_NEW), bookAlone.system.includes("each one stands on its own: it never mentions the detected item"), bookAlone.system.includes(S3_OLD)], [true, true, false]); // S51: Books in their own voice
   check("uses-mode ignores the flag — byte-identical", usesFlag.system, usesBase.system);
   check("scotch ignores the flag — byte-identical", scotchFlag.system, scotchBase.system);
   check("wine (the chain route) ignores the flag — byte-identical", wineFlag.system, wineBase.system);

@@ -240,7 +240,7 @@ async function fetchCardReks(
     }
     const raw: unknown[] = Array.isArray(data?.reks) ? data.reks : [];
     const reks = raw
-      .filter((r): r is { name: string; description?: unknown; category?: unknown; token?: unknown } =>
+      .filter((r): r is { name: string; description?: unknown; category?: unknown; token?: unknown; author?: unknown } =>
         !!r && typeof (r as { name?: unknown }).name === "string" && !!(r as { name: string }).name.trim()
       )
       .filter((r) => !drop.has(r.name.trim().toLowerCase()))
@@ -248,6 +248,7 @@ async function fetchCardReks(
         name: r.name,
         description: typeof r.description === "string" ? r.description : "",
         category: typeof r.category === "string" && r.category ? r.category : undefined,
+        author: typeof r.author === "string" && r.author ? r.author : undefined,
         token: asToken(r.token),
         rank: i + 1,
       }));
@@ -2022,6 +2023,38 @@ export default function Page() {
   // S36 — an entry tapped in Recent: that set comes back exactly as it was,
   // from what this device stored. No model call, no request: no search runs,
   // no voice "shown" is sent, and the cards' facts come from the entry.
+  // S50 — a wine search kept before Session 49 was the first search screen's
+  // set; it reopens on the wine cards, as the same search would show it now.
+  // It has no prices or taste bars to show: those were never written.
+  const wineAskSet = (e: SearchEntry, reks: Rek[], header: string | null): SnapResult => {
+    const label = header ?? e.label;
+    const words = label.match(/^[“"](.+)[”"]$/)?.[1] ?? null;
+    return {
+      detected_item: { name: words ?? label, description: "", category: "wine" },
+      mode: "similar",
+      results: {
+        similar: stripCompareLines(reks).map((k, i) => ({
+          name: k.title,
+          description: k.short,
+          ...(k.long && k.long !== k.short ? { long: k.long } : {}),
+          category: "wine",
+          rank: i + 1,
+        })),
+        uses: [],
+        alternatives: [],
+      },
+      wine: {
+        scene: "other",
+        shelfSnap: false,
+        shelf: [],
+        anchor: null,
+        band: null,
+        favoriteHere: null,
+        ask: { text: words ?? "", style: words ? null : label, label, liked: [] },
+      },
+    };
+  };
+
   const reopenEntry = (e: SearchEntry) => {
     lastActivityRef.current = Date.now();
     searchIdRef.current++; // discard in-flight search responses
@@ -2039,7 +2072,9 @@ export default function Page() {
     setShelfPreview(null);
     setCompareOpen(false);
     activeEntryRef.current = e.id;
-    const r = e.restore;
+    const kept = e.restore;
+    const r: SearchEntry["restore"] =
+      kept.lane === "search" && e.category === "Wine" ? { lane: "snap", result: wineAskSet(e, kept.reks, kept.header), mltSeed: null, mltWine: false } : kept;
     if (r.lane === "snap") {
       clearRefs(); // S37 — a snap set's compare lives with the set itself
       slotReqRef.current = null;

@@ -67,7 +67,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (mode === "down") throw new Error("offline");
   const u = new URL(String(url));
   if (u.hostname === "covers.openlibrary.org") return new Response(null, { status: u.pathname.includes("9780000000000") ? 404 : 200 });
-  const t = (u.searchParams.get("title") || "").toLowerCase();
+  const t = (u.searchParams.get("title") || (u.searchParams.get("q") || "").replace(/^title:\((.*)\)$/, "$1")).toLowerCase();
   return new Response(JSON.stringify({ docs: DOCS[t] ?? [] }), { status: 200, headers: { "content-type": "application/json" } });
 };
 
@@ -79,10 +79,12 @@ const bar = require(path.join(OUT, "src/lib/barCategory.js"));
   out("\n1. The cover lookup");
   check("URLs: ISBN cover first, then the search — title, author and ISBN only", ol.bookLookupUrls({ title: "Magpie Murders", author: "Anthony Horowitz", isbn: "978-0-06-264522-1", year: 2016 }), [
     "https://covers.openlibrary.org/b/isbn/9780062645221-M.jpg?default=false",
-    "https://openlibrary.org/search.json?title=Magpie+Murders&author=Anthony+Horowitz&limit=20&fields=title%2Cauthor_name%2Ccover_i%2Cfirst_publish_year%2Cedition_count%2Ccover_edition_key%2Ceditions%2Ceditions.key%2Ceditions.language&lang=en",
+    // S50 — by every name the book has been published under, then (only when that finds none) beside its author.
+    "https://openlibrary.org/search.json?q=title%3A%28magpie+murders%29&limit=20&fields=key%2Ctitle%2Cauthor_name%2Cauthor_alternative_name%2Ccover_i%2Cfirst_publish_year%2Cedition_count%2Creadinglog_count%2Ccover_edition_key%2Ceditions%2Ceditions.key%2Ceditions.title%2Ceditions.language%2Ceditions.cover_i&lang=en",
+    "https://openlibrary.org/search.json?title=Magpie+Murders&author=Anthony+Horowitz&limit=20&fields=key%2Ctitle%2Cauthor_name%2Cauthor_alternative_name%2Ccover_i%2Cfirst_publish_year%2Cedition_count%2Creadinglog_count%2Ccover_edition_key%2Ceditions%2Ceditions.key%2Ceditions.title%2Ceditions.language%2Ceditions.cover_i&lang=en",
   ]);
   const params = (u) => [...new URL(u).searchParams.keys()].sort();
-  check("…the search's only person-free parameters (no year, no id)", params(ol.bookLookupUrls({ title: "Dracula", year: 1897 })[0]), ["fields", "lang", "limit", "title"]);
+  check("…the search's only person-free parameters (no year, no id)", params(ol.bookLookupUrls({ title: "Dracula", year: 1897 })[0]), ["fields", "lang", "limit", "q"]);
 
   calls.length = 0;
   let r = await ol.lookupBook({ title: "Magpie Murders", year: 2016 });
@@ -105,7 +107,7 @@ const bar = require(path.join(OUT, "src/lib/barCategory.js"));
   r = await ol.lookupBook({ title: "The Maid", year: 2022 });
   mode = "ok";
   const after = await ol.lookupBook({ title: "The Maid", year: 2022 });
-  check("an outage is not remembered as a miss", [r.coverUrl, calls.filter((c) => c.url.includes("The+Maid")).length >= 2, after.coverUrl], [null, true, null]);
+  check("an outage is not remembered as a miss", [r.coverUrl, calls.filter((c) => /the\+maid/i.test(c.url)).length >= 2, after.coverUrl], [null, true, null]);
   check("titles match through articles, accents, subtitles", [ol.normTitle("The Seven Husbands of Evelyn Hugo: A Novel"), ol.normTitle("Seven Husbands of Evelyn Hugo"), ol.normTitle("Café Society"), ol.normTitle("Legends & Lattes")], ["seven husbands of evelyn hugo", "seven husbands of evelyn hugo", "cafe society", "legends and lattes"]);
 
   calls.length = 0;
@@ -135,7 +137,7 @@ const bar = require(path.join(OUT, "src/lib/barCategory.js"));
   check("the cover in the poster's place (same component, same size)", rv.includes('<PosterThumb key={rek.coverUrl ?? "none"} url={rek.coverUrl} onHide={hidePosters} />'), true);
   check("…posters hidden → no cover either", /postersOn \? \(\s*books \?/.test(rv), true);
   check("the author is the facts line; a miss keeps none", rv.includes("facts: r.facts ?? (c?.author ? [c.author] : [])"), true);
-  check("only the title goes out from the card (and the year, kept on our server)", rv.includes("items: need.map((r) => ({ title: r.title, year: r.year || null }))"), true);
+  check("only the title and author go out from the card (and the year, kept on our server)", rv.includes("items: need.map((r) => ({ title: r.title, author: r.facts?.[0] ?? null, year: r.year || null }))"), true);
   check("the same Watched mark ('read' is the word only)", [rv.includes('<WatchedButton on={watched.isWatched(rek.title)} read={books}'), rv.includes('showToast(books ? "Read" : "Watched"')], [true, true]);
   // S43 — Movies/TV show it too (Brad).
   check("'You liked this in …' on every D2 card (S43: Movies/TV too)", (rv.match(/markerLine=\{d2 \? (\(books \? rek\.resurfacedNote : undefined\)|rek\.resurfacedNote) : rek\.resurfacedNote \?\? rek\.screenNote\}/g) || []).length, 2);
@@ -146,7 +148,12 @@ const bar = require(path.join(OUT, "src/lib/barCategory.js"));
   check("covers load with no referrer; posters unchanged", [pt.includes('referrerPolicy={url ? "no-referrer" : undefined}'), pt.includes("`https://image.tmdb.org/t/p/w185${path}`")], [true, true]);
   check("no prompt edits (engine prompt text untouched)", (() => {
     // S45 — the prompt function itself, whatever else moves in the engine.
-    const promptOf = (s) => s.replace(/\r\n/g, "\n").split("function buildAIPrompt(")[1].split("`.trim();\n}")[0];
+    // S50 — less the author field a Books reply carries.
+    const promptOf = (s) => s.replace(/\r\n/g, "\n").split("function buildAIPrompt(")[1].split("`.trim();\n}")[0].replace(/\$\{category === "Books" \? '\\n    "author": "First Last",' : ""\}/, "")
+      // S51 — and less the Books branch of the close (src/lib/bookClose.ts); every other category's words are what this pins.
+      .replace(/ {2}\/\/ S51 — which way in[\s\S]*?const closeFrom = [^\n]*\n\n/, "")
+      .replace(/ {8}: category === "Books"\n {8}\? `Three sentences:[^\n]*\n/, "")
+      .replace(/ {4}: category === "Books"\n {4}\? bookCloseRules\(count, closeFrom\)\n/, "");
     return promptOf(execFileSync("git", ["show", "origin/main:src/engine/rekomendrEngine.ts"], { cwd: ROOT, maxBuffer: 1 << 26 }).toString()) === promptOf(src("src/engine/rekomendrEngine.ts"));
   })(), true);
 

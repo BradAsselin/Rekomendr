@@ -25,6 +25,8 @@ import { getAnonymousClientId } from "../lib/clientId";
 import { shortSynopsis } from "../lib/synopsis";
 import { dropComparingSentences } from "../lib/standaloneLine";
 import { extractJsonArray } from "../lib/jsonArray";
+import { fixArticles } from "../lib/articles";
+import { BOOK_CLOSE_SAMPLE, bookCloseRules, bookEntryFor, isBlurb, unborrowed } from "../lib/bookClose";
 import { isItemStream, readItemStream } from "../lib/itemStream";
 // S1.5 — the real-title guard. Movies/TV only; the lookup itself lives
 // server-side (TMDB_API_KEY never reaches the browser, and this engine
@@ -539,6 +541,7 @@ function pickCohesiveFive(args: {
 type GeneratedRekWire = {
   title?: string;
   year?: number | string;
+  author?: string; // Books (S50)
   short?: string;
   long?: string;
   genre?: string;
@@ -570,16 +573,26 @@ function sanitizeGeneratedRek(item: GeneratedRekWire, category: Category): Rek |
 
   if (!rawTitle) return null;
 
+  // S50 — a year the card can't stand behind is no year (0: every card
+  // shows none). It used to become this year: "Moby-Dick (2026)", because
+  // nothing before 1900 was believed, though a book can be of any age.
+  const oldest = category === "Books" ? 1000 : 1900;
   const rawYear = Number(item?.year);
   const year =
-    Number.isFinite(rawYear) && rawYear >= 1900 && rawYear <= 2100
+    Number.isFinite(rawYear) && rawYear >= oldest && rawYear <= 2100
       ? Math.round(rawYear)
-      : extractedYear && extractedYear >= 1900 && extractedYear <= 2100
+      : extractedYear && extractedYear >= oldest && extractedYear <= 2100
       ? extractedYear
-      : new Date().getFullYear();
+      : 0;
 
-  const short = String(item?.short ?? "").trim();
-  const long = String(item?.long ?? "").trim();
+  const said = fixArticles(String(item?.short ?? "").trim());
+  const short = category === "Books" ? unborrowed(said) : said;
+  if (category === "Books" && !isBlurb(short)) return null; // S51
+  const long = fixArticles(String(item?.long ?? "").trim());
+  // S50 — a book's author is on its card from the start, and picks the
+  // right book for the cover (openLibrary.ts); a lookup by title alone put
+  // someone else's name on translated books.
+  const author = category === "Books" ? String(item?.author ?? "").replace(/\s+/g, " ").trim().replace(/^First Last$/i, "").slice(0, 120) : "";
   const genre = String(item?.genre ?? "").trim();
 
   const safeShort =
@@ -612,6 +625,7 @@ function sanitizeGeneratedRek(item: GeneratedRekWire, category: Category): Rek |
     trailerUrl,
     tier: "T3",
     isFavorite: false,
+    ...(author ? { facts: [author] } : {}),
   };
 }
 
@@ -714,6 +728,11 @@ function buildAIPrompt(args: {
   const placeAgainstSeed =
     hasSeed && !(category === "Movies" || category === "TV Shows" || category === "Books");
 
+  // S51 — which way in the first book's close takes (src/lib/bookClose.ts).
+  // The recall slot's card is the set's fifth; a top-up or a replacement
+  // carries on past the cards already up.
+  const closeFrom = bookEntryFor(context) + (freshness ? 4 : 0) + currentTitles.length + (backfill ? seenTitles.length : 0);
+
   // Long-tier spec, split by category: Movies/TV/Books earn a 3-4 sentence
   // payoff (the expanded card is the read moment — what it is, who it's
   // for, why this searcher's line points at it), under the same no-spoiler
@@ -808,10 +827,12 @@ Output format:
 ${backfill ? `{ "results": [` : "["}
   {
     "title": "Example Title",
-    "year": 2014,
+    "year": 2014,${category === "Books" ? '\n    "author": "First Last",' : ""}
     "short": "${
       placeAgainstSeed
         ? `Three sentences: the setup (characterized role + premise only this title has), the complication (setup only, never a twist), then the placement — tone, pace, or temperature against ${seedTitle}, named or as a bare comparative.`
+        : category === "Books"
+        ? `Three sentences: the setup (characterized role + premise only this title has), the complication (setup only, never a twist), ${BOOK_CLOSE_SAMPLE}`
         : "Three sentences: the setup (characterized role + premise only this title has), the complication (setup only, never a twist), then the simulation close — the night from inside it, e.g. 'Halfway in you stop checking your phone without noticing.' or 'The one you'll be explaining to a coworker tomorrow, badly.'"
     }",
     "long": "${longFormat}",
@@ -838,6 +859,8 @@ ${
 - Sentences 1 and 2 each end on a concrete noun or stake; sentence 3 ends on the difference, stated concretely.
 - RIGHT (fictional title, full blurb): 'A courtroom sketch artist realizes her drawings keep showing details no testimony mentioned. When a defense attorney subpoenas her sketchbook, eleven closed verdicts land back on the docket. Slower and quieter — the dread builds in pencil strokes, not chases.'
 - WRONG (same shape of title): 'A talented artist gets caught up in a legal drama, leading to unexpected revelations amidst the chaos of the courtroom. A gripping story that keeps you on the edge of your seat. Similar to other legal thrillers.' (a summary about the story, not the story; three banned constructions; sentence 3 rates instead of placing)`
+    : category === "Books"
+    ? bookCloseRules(count, closeFrom)
     : `- Sentence 3 — THE SIMULATION CLOSE: put the reader inside the night — what watching this actually feels like, the state it leaves you in, or what you'll catch yourself doing after. Concrete and title-specific: it names something a viewer of THIS title does, feels, or argues about — never the film's qualities in the abstract. An honest steer is a SUCCESS. Never a rating, never a person-type, never a mood-word inventory.
 - VARY THE ENTRY: within a set, no two closes open the same way — different first words, different shapes. Three shapes, equally right (fictional titles, close only):
   - the state it puts you in: 'By the third check-in you're watching the corners of the frame, not the middle.'
@@ -958,7 +981,7 @@ async function dropUnresolvedMediaTitles(
   if (!kind || candidates.length === 0) return { survivors: candidates, fake: 0, unverifiable: 0 };
 
   const { enabled, resolved, answered, matches } = await verifyTitlesViaApi({
-    items: candidates.map((r) => ({ title: r.title, year: r.year, kind })),
+    items: candidates.map((r) => ({ title: r.title, year: r.year || null, kind })),
     anchor: ctx.anchor,
     path: ctx.path,
     category: ctx.category,

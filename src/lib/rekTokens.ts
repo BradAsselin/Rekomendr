@@ -12,6 +12,7 @@
 
 import { signAnchor, type MintToken } from "./mintToken";
 import { healthLabelFromName, isHealthMedical } from "./categoryGates";
+import { fixArticles } from "./articles";
 
 type RekLike = { name: string; description: string; category?: string };
 
@@ -22,14 +23,15 @@ export function withRekTokens<T extends RekLike>(
 ): Array<T & { category: string; token?: MintToken }> {
   return reks.map((r) => {
     const category = (r.category ?? "").trim() || fallbackCategory;
-    const out = { ...r, category };
+    // S50 — every snap-lane line passes here, before it is signed.
+    const out = { ...r, category, description: fixArticles(r.description) };
     // No client, or no category at all (/api/save requires one): no token.
     if (!clientId || !category) return out;
     if (isHealthMedical(category.toLowerCase()) || healthLabelFromName(r.name)) return out;
     const token = signAnchor({
       name: r.name,
       category,
-      short: r.description,
+      short: out.description,
       long: null,
       clientId,
     });
