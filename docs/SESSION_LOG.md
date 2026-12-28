@@ -981,7 +981,7 @@ No env, SQL or migration changes.
 - A wine search kept in Recent from before Session 49 reopens on these cards, with no request. Such a set has no prices or bars: none were ever written.
 
 ### FOUND AND FIXED ON THE WAY
-- **A wine saved on a wine card never reached the Saved list** (snaps and named bottles since S17; every wine search since S49, which is on main and not yet promoted). Save and × now write `user_likes` as Movies do.
+- **A wine saved on a wine card never reached the Saved list** (snaps and named bottles since S17; every wine search since S49, live since PR #148 that afternoon). Save and × now write `user_likes` as Movies do.
 - **Undo was half an undo, in every category:** the card came back but the snap lane's own dislike row stood, so the title or wine stayed off later sets. `/api/signals/undo` now takes back both rows, under the same limits, and waits for both writes; a wine also leaves the visit's no list.
 
 ### THE BOOKS CHECK (live app, then code)
@@ -998,9 +998,9 @@ Right: typed titles open the right book in 3–5 s, first card in 4–6 s and fi
 - The five under a typed book use the snap voice's clipped third sentence ("Fast and snarky, with …"), not the Books cards' voice.
 
 ### TESTS
-New `validate-s50-wine-cards-books` 33/33 and `pw-s50-wine-books` 26/26; every suite and 14 browser suites pass on the production build (pw-s29's logo is 5 px off here without the iPhone font, the same on main). s12a, s16b, s18b, s31, s42, s43, s44 and s47 pinned lines that changed on purpose. Not run: a snapped book photo; pw-s31/s32/s33 (live TMDb).
+New `validate-s50-wine-cards-books` 33/33 and `pw-s50-wine-books` 26/26; every suite and 14 browser suites pass on the production build (pw-s29's logo is 5 px off here without the iPhone font, the same on main). s12a, s16b, s18b, s31, s42, s43, s44 and s47 pinned lines that changed on purpose. The new Books reply was run once against the real AI (right authors; the Odyssey's -700 shows no year). Not run: the preview itself (it needs a Vercel sign-in), a snapped book photo, pw-s31/s32/s33 (live TMDb).
 
 ### PROMOTION
-No env, SQL or migration changes. Promote this with Session 49, not before it.
+No env, SQL or migration changes. Sessions 47–49 went live the same afternoon (PR #148).
 
 **§0 check: consistent.** One card to learn, a save that stays saved, and a book that is the book.

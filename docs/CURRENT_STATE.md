@@ -11,7 +11,7 @@ One page. Read it at the top of every session, before the session log; update it
 - **Next free session number: 51.**
 
 ## Production
-- `origin/release/v2` is at `3efa6ae` (PR #146, 2026-12-24): Sessions 1–46 are live. 47–49 are on `main` (#147). Promote them together with 50: on 49 alone a saved wine misses the Saved list.
+- `origin/release/v2` is at `32cd9c9` (PR #148, 2026-12-28): Sessions 1–49 are live. 50 (#149) is waiting, and matters soon: until it is live, a saved wine misses the Saved list.
 
 ## Models (as `/api/health` reports, 2026-11-10)
 - Opus 5.5: shelf.
