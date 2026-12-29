@@ -1044,3 +1044,42 @@ New `validate-s51-book-endings` 21/21; every suite, tsc, lint and build pass, wi
 No env, SQL or migration changes. Session 50 (#149) is on main and not promoted; the two can go together.
 
 **§0 check: consistent.** Five cards that each say their own thing are easier to choose between.
+
+## Session 52 — No invented books — 2026-12-28 — branch auto/s52-real-books (cloud session)
+
+**Brief (Brad, in chat):** "Want me to add that real-book check next?" "Yes".
+
+### THE CHECK
+- Every pick in the Books lane is looked up on Open Library by title and author. No such book by that author: no card, and the next pick takes its place.
+- It is asked the moment the title and author are written, about three seconds before the card is finished. The answer takes about one, so nobody normally waits for it. A slow one holds a card 2.5 s at most.
+- **No answer is not a no.** With the site slow or down the card goes up unchecked. This differs from TMDb's check on films on purpose: nearly every pick is real, and somebody else's bad day must not empty the lane.
+- Covers: searches, More like this, × replacements, the five under a typed book, and the lists under a snapped book.
+- A × replacement for a book now streams too: the first real one ends the wait. Its 90 s limit runs to the last card, not the first byte (§2.11).
+- `src/lib/openLibrary.ts` (`isRealBook`, `judgeReal`), `src/lib/bookChecks.ts`, `/api/openai` (`books: true` in, `real` out), the engine, `/api/reksnap`.
+
+### MEASURED (real AI, real Open Library)
+| | |
+|---|---|
+| Picks checked | 168, from 28 varied searches |
+| Refused | 6: two inventions ("Rogue Heist" by "Various"), two real books under a made-up name, two pinned on the wrong author |
+| Real books refused | 0 (one on the first pass, "Saga, Volume 1": fixed, below) |
+| Time to an answer | 1.0 s typical, 1.7 s for nine in ten |
+
+- 24 awkward ones on purpose (Beowulf by "Anonymous", Lao Tzu, Ovid, Richard Bachman, Robert Galbraith, Sorcerer's Stone, "It", 1984, and six inventions) and 20 comics, numbered volumes and plays: all judged right at the end.
+- Volume numbers are filed every which way ("Vol. 1", "Volume One"), so they're left off the question.
+
+### GENTLER ON THE SITE
+- My own test burst (over 100 questions at once) made Open Library stop answering that computer for a good while. The app was not affected. Its published limit: one request a second, three for an app that gives a contact address.
+- So covers are asked for a third of a second apart, not all at once, and a book printed only in English no longer asks a second question about its cover.
+
+### FOUND, NOT FIXED
+- Open Library isn't meant to carry a busy app. Fine at today's traffic; needs another source, or its own data files, before real growth. A contact address triples the limit: Brad's call which.
+- A real book under a slightly wrong name is dropped with the inventions: its cover, and "I've read it", would point at nothing.
+
+### TESTS
+New `validate-s52-real-books` 32/32 and `pw-s52-real-books` 3/3; every suite, tsc, lint and build pass, with the Books browser suites. Pins moved on purpose: s42, s43, s47, s50, `pw-s45`, `pw-s50`. No prompt changed.
+
+### PROMOTION
+No env, SQL or migration changes.
+
+**§0 check: consistent.** A book that can't be found is the opposite of a satisfying choice.

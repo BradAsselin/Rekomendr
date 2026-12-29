@@ -220,7 +220,7 @@ const shot = (page, n, opt = {}) => (process.env.SHOT ? page.screenshot({ path: 
     await type(page, "Project Hail Mary");
     await page.getByText("Children of Time").first().waitFor({ timeout: 15000 });
     check("a typed book: its author and the five's, at once", await Promise.all(["Project Hail Mary", "The Martian", "The Three-Body Problem"].map(async (n) => (await cardOf(page, n).innerText()).split("\n").map((s) => s.trim()).filter(Boolean)[1])), ["Andy Weir", "Andy Weir", "Cixin Liu"]);
-    await page.waitForTimeout(1500);
+    await page.waitForTimeout(2300); // S52: asked a third of a second apart
     check("covers land one by one; a slow one holds up nobody", [log.covers.length, log.covers.every((c) => c.length === 1), await cardOf(page, "The Martian").locator("img[data-poster]").count(), await cardOf(page, "Artemis").locator("img[data-poster]").count()], [6, true, 1, 0]);
     await cardOf(page, "Artemis").locator("img[data-poster]").waitFor({ timeout: 8000 });
     await shot(page, "book");

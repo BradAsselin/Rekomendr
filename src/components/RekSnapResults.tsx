@@ -721,13 +721,18 @@ const RekSnapResults: React.FC<Props> = ({
       add(r.name, { kind: kindOf(r.category), title: r.name, year: r.year ?? undefined, author: r.author }, r.category ?? anchorCat);
     }
     // S50 — one ask per book: each cover lands when it's found, instead of
-    // all of them waiting for the slowest.
-    for (const book of bookAsk) {
-      void fetch("/api/covers", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ items: [book] }),
-      })
+    // all of them waiting for the slowest. S52 — a third of a second apart:
+    // six at once is more than Open Library asks an app to send.
+    for (let i = 0; i < bookAsk.length; i++) {
+      const book = bookAsk[i];
+      void new Promise((r) => setTimeout(r, i * 333))
+        .then(() =>
+          fetch("/api/covers", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ items: [book] }),
+          })
+        )
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (resultRef.current !== forResult) return;

@@ -4,6 +4,9 @@
 // engine (client) reads those lines. No prompt change: the reply is the
 // same JSON array it always was, only read earlier.
 //
+// S52 — on a Books search an item carries `real` (src/lib/bookChecks.ts):
+// false means there's no such book, and the engine drops it.
+//
 // Lines: { type: "item", item } … then { type: "done" }, or
 // { type: "error" } when the model call broke after items had gone out.
 
@@ -19,6 +22,11 @@ export class ItemReader {
   private itemDepth = 0;
   private found = false;
   private closed = false;
+
+  // S52 — the pick being written, as far as it has got (null between picks).
+  get partial(): string | null {
+    return this.item;
+  }
 
   push(text: string): Record<string, unknown>[] {
     const out: Record<string, unknown>[] = [];

@@ -69,7 +69,7 @@ const searchWords = (title: string) =>
 // `key` is never read here, but without it Open Library sends every
 // `editions` list empty (found S50): the English cover of S47 never ran.
 const FIELDS =
-  "key,title,author_name,author_alternative_name,cover_i,first_publish_year,edition_count,readinglog_count,cover_edition_key,editions,editions.key,editions.title,editions.language,editions.cover_i";
+  "key,title,author_name,author_alternative_name,cover_i,first_publish_year,edition_count,readinglog_count,cover_edition_key,language,editions,editions.key,editions.title,editions.language,editions.cover_i";
 
 const searchUrl = (ask: Record<string, string>) =>
   `${SEARCH}?${new URLSearchParams({
@@ -103,6 +103,7 @@ type Doc = {
   edition_count?: number;
   readinglog_count?: number; // how many readers keep it on a list
   cover_edition_key?: string; // the edition cover_i was taken from
+  language?: string[]; // every language the work has been printed in
   // The edition that best answers the search, English first.
   editions?: { docs?: { key?: string; title?: string; language?: string[]; cover_i?: number }[] };
 };
@@ -221,6 +222,9 @@ async function coverFor(doc: Doc, want: string, waitMs: number): Promise<string 
   const best = englishEdition(doc);
   const bestCover = coverById(best?.cover_i);
   if (bestCover && (!own || !workNamed(doc, want))) return bestCover;
+  // S52 — printed in English only: no other cover it could be wearing, so no
+  // second question (Open Library asks for one a second).
+  if (own && doc.language?.length && doc.language.every((l) => l === "eng")) return own;
   const from = doc.cover_edition_key ?? "";
   const key = (best?.key ?? "").replace(/^\/books\//, "");
   if (!own || !EDITION.test(from) || !EDITION.test(key) || key === from) return own ?? coverById(edition(doc)?.cover_i);
@@ -271,4 +275,75 @@ export async function lookupBook(q: BookQuery, now = Date.now(), waitMs = WAIT_M
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value as string);
   cache.set(key, { at: now, value });
   return value;
+}
+
+// ---------------------------------------------------------------------------
+// S52 (Brad, 2026-12-28: "add that real-book check") — is this a book at all?
+// A Books search could name one that doesn't exist ("Rogue Heist" by
+// "Various", "Ocean's Eleven Style: The Score"); films and shows have been
+// checked against TMDb since S1.5.
+//
+// Asked without editions, which is what makes the cover lookup slow: 0.2-1.7
+// s for nine in ten, 1 s in the middle (2026-12-28), against 2-7. A translated
+// book still answers, because the search reads every title a work has had:
+// "Norwegian Wood" comes back as ノルウェイの森, by its own author.
+//
+//   true  — a book by this author answers to this title.
+//   false — Open Library answered, and there's none: not a book, or not
+//           this author's (the card would credit the wrong person).
+//   null  — no answer, or nothing to tell by. Not a no.
+//
+// Checked on 168 picks from 28 live searches, 2025's books among them: every
+// real book passes (one, "Saga, Volume 1", only since volume numbers are left
+// off), and the six refused were two inventions, two real books under a
+// made-up name, two wrongly credited. So do Beowulf by "Anonymous", Lao Tzu,
+// Richard Bachman, Sorcerer's Stone, "It" and 1984.
+// ---------------------------------------------------------------------------
+const NOBODY = /^(various( authors)?|anonymous|anon\.?|unknown( author)?|n\/a|(multiple|several) authors)$/i;
+// A name match this widely read with an author we can't match is our miss,
+// not the writer's.
+const WELL_READ = 200;
+const realCache = new Map<string, { at: number; real: boolean }>();
+
+// "Saga, Volume 1" is filed as "Saga, Vol. 1", "Saga Volume One" and "Saga":
+// the number is left off, and the author asked for beside what remains.
+const VOLUME = /[\s,:(-]+(?:volume|vol\.?|book|part|no\.|#)\s*(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|[ivx]+)\s*(?:[:),\u2013\u2014-].*)?$/i;
+const withoutVolume = (title: string) => title.replace(VOLUME, "").trim() || title.trim();
+
+const realUrl = (title: string, author: string | null) => {
+  const bare = withoutVolume(title);
+  const words = searchWords(bare) || bare;
+  const beside = words.length <= 3 || bare !== title.trim();
+  const ask: Record<string, string> = beside && author && !NOBODY.test(author) ? { title: words, author } : { q: `title:(${words})` };
+  return `${SEARCH}?${new URLSearchParams({ ...ask, limit: "20", fields: "key,title,author_name,author_alternative_name,readinglog_count" }).toString()}`;
+};
+
+export function judgeReal(docs: Doc[], title: string, rawAuthor: string | null | undefined): boolean | null {
+  const want = normTitle(withoutVolume(title));
+  if (!want) return null;
+  const named = docs.filter((d) => workNamed(d, want));
+  const author = rawAuthor?.trim() || null;
+  if (!author || NOBODY.test(author)) {
+    if (named.length) return true;
+    // "By Various" and no such title; or no author, and nothing at all.
+    return author || !docs.length ? false : null;
+  }
+  if (docs.some((d) => byAuthor(d, author) === true)) return true;
+  if (named.some((d) => byAuthor(d, author) === null)) return true;
+  if (named.some((d) => readers(d) >= WELL_READ)) return null;
+  return false;
+}
+
+export async function isRealBook(title: string, author?: string | null, waitMs = 6000, now = Date.now()): Promise<boolean | null> {
+  const key = `${normTitle(title)}|${normTitle(author ?? "")}`;
+  const hit = realCache.get(key);
+  if (hit && now - hit.at < (hit.real ? HIT_TTL : MISS_TTL)) return hit.real;
+  const r = await get(realUrl(title, author?.trim() || null), {}, waitMs);
+  const data = r?.ok ? await r.json().catch(() => null) : null;
+  if (!Array.isArray(data?.docs)) return null;
+  const real = judgeReal(data.docs, title, author);
+  if (real === null) return null;
+  if (realCache.size >= CACHE_MAX) realCache.delete(realCache.keys().next().value as string);
+  realCache.set(key, { at: now, real });
+  return real;
 }

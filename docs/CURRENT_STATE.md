@@ -2,16 +2,16 @@
 
 One page. Read it at the top of every session, before the session log; update it at the end (charter §3.14). The session log is the history; this page is the present.
 
-**Updated:** 2026-12-28, Session 51.
+**Updated:** 2026-12-28, Session 52.
 
 ## Last session
+- **Session 52** — a Books search shows no invented books: each pick is checked on Open Library while it's being written — 2026-12-28 — branch `auto/s52-real-books`.
 - **Session 51** — book endings stop repeating: one set of close rules for every writer of a book's text — 2026-12-28 — branch `auto/s51-book-endings`.
 - **Session 50** — wine on the Movies/TV card, a wine Save that reaches the Saved list, a whole Undo everywhere, and the Books check (years, authors, covers, a/an) — 2026-12-28 — branch `auto/s50-wine-cards-and-books`.
-- **Session 49** — every wine search that names no one bottle (a place, grape, style, mood or style chip) runs on the wine engine and lands on the wine cards — 2026-12-28 — branch `auto/s49-wine-in-your-words` (holds Sessions 47–48 too).
-- **Next free session number: 52.**
+- **Next free session number: 53.**
 
 ## Production
-- `origin/release/v2` is at `32cd9c9` (PR #148, 2026-12-28): Sessions 1–49 are live. 50 (#149) is on `main`, not promoted, and matters soon: until it is live, a saved wine misses the Saved list. 51 is waiting for Brad.
+- `origin/release/v2` is at `48056f9` (PR #151, 2026-12-28): Sessions 1–51 are live. 52 is waiting for Brad.
 
 ## Models (as `/api/health` reports, 2026-11-10)
 - Opus 5.5: shelf.
@@ -46,7 +46,7 @@ One page. Read it at the top of every session, before the session log; update it
 - The first search screen's Wine code in `ResultsV4` and the engine is dead since S50 (Build 5). Write regex literals: one built from a constant template string breaks in the production minifier (S49).
 
 ## Open items (Sessions 45–47)
-- **A searched book can be invented** (S51): nothing checks it's real, as TMDb does for films. Open Library could, at 2–7 s a book. A snapped book and its first five still use the photo read's voice.
+- **Open Library is a free site with a limit** (S52): it asks for one request a second from an app that gives no contact address, three from one that does, and isn't meant to carry a busy app. A search asks about a dozen. Too many and it goes silent: cards still come, unchecked and without covers. Add a contact address (Brad's call which), and move off it before real growth. A snapped book and its first five still use the photo read's voice.
 - `pw-s31`, `pw-s32`, `pw-s33` read TMDb live and haven't run since S43.
 - Movies/TV throw the AI's write-up away for TMDb's synopsis; asking only for titles there would be faster still. A prompt change: Brad's call, after a side-by-side.
 - "Time to results" for More like this and snaps read about 0 s before Session 45 and will look slower after it; that's the timing being fixed.

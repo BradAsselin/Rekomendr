@@ -112,6 +112,8 @@ const SHELF = {
     doc("ノルウェイの森", "村上春樹", 1307, 10, { ...eng("Norwegian Wood", 101), author_alternative_name: ["MURAKAMI", "Haruki MURAKAMI", "Murakami, Haruki", "Haruki Murakami", "Kharuki Murakami", "HARUKI MURAKAMI"] }),
   ],
   "the martian": [doc("The Martian Chronicles", "Ray Bradbury", 900, 12), doc("The Martian", "George du Maurier", 5, 13)],
+  // S52 — a pick has to be a real book to ship.
+  "two years before the mast": [doc("Two years before the mast", "Richard Henry Dana", 62, 15)],
   it: [],
   "it|stephen king": [doc("It", "Stephen King", 12378, 14)],
 };

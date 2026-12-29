@@ -112,6 +112,13 @@ const ask = async (r, wineVisit = {}) => {
   const ID = "https://covers.openlibrary.org/b/id/11-M.jpg";
   const t = (title) => ({ [S + title.toLowerCase()]: { docs: [{ ...COMIC, title }] } });
   check("an English edition's cover stays", await look("Dune", { ...t("Dune"), "https://openlibrary.org/books/OL1M.json": { languages: [{ key: "/languages/eng" }] }, [EN]: true }), ID);
+  asked: {
+    // S52 — printed in English only: nothing to ask about its cover.
+    urls = [];
+    books = { [S + "piranesi"]: { docs: [{ ...COMIC, title: "Piranesi", language: ["eng"] }] } };
+    check("an English-only book asks no second question", [(await ol.lookupBook({ title: "Piranesi" })).coverUrl, urls.length], [ID, 1]);
+    break asked;
+  }
   check("no language on record: stays", await look("Emma", { ...t("Emma"), "https://openlibrary.org/books/OL1M.json": {}, [EN]: true }), ID);
   check("the English edition has no cover: stays", await look("Ulysses", { ...t("Ulysses"), "https://openlibrary.org/books/OL1M.json": { languages: [{ key: "/languages/ger" }] } }), ID);
   check("Open Library sends no edition facts: stays, one request", [await look("Beloved", { [S + "beloved"]: { docs: [{ title: "Beloved", cover_i: 11 }] } }), urls.length], [ID, 1]);
