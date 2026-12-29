@@ -30,12 +30,13 @@ async function open(browser) {
       const body = JSON.parse(init.body);
       const recall = body.prompt.includes("THIS IS THE RECALL SLOT");
       const n = window.__asks.length;
-      const ask = { recall, backfill: !!body.jsonResponse, seeded: body.prompt.includes("Seed title:"), sent: 0, cancelled: false };
+      const ask = { recall, backfill: body.prompt.includes("Backfill request after thumbs action"), seeded: body.prompt.includes("Seed title:"), sent: 0, cancelled: false };
       window.__asks.push(ask);
       const it = (t) => ({ title: t, year: 2015, short: `Line for ${t}.`, long: "More.", genre: "Sea", vibeTags: [] });
       if (ask.backfill) {
         await new Promise((r) => setTimeout(r, 200));
-        return new Response(JSON.stringify({ results: [it(`Swap ${n}`)] }), { headers: { "content-type": "text/plain" } });
+        // S52: a book's replacement streams too.
+        return new Response(JSON.stringify({ type: "item", item: it(`Swap ${n}`) }) + '\n{"type":"done"}\n', { headers: { "content-type": "application/x-ndjson" } });
       }
       const name = recall ? "Recall" : ask.seeded ? "Like" : "Pick";
       const enc = new TextEncoder();

@@ -181,7 +181,7 @@ const render = async (mod, id = book.id) => {
   out("\n3. Snapped books on the D2 card (source)");
   const snap = src("src/components/RekSnapResults.tsx");
   check("D2 covers Movies, TV and Books (S50: and Wine)", snap.includes('return c === "movies" || c === "tv" || c === "books" || isWineRaw(raw);'), true);
-  check("books ask /api/covers (title, author, year only), never /api/facts", /bookAsk\.push\(\{\s*title: name,\s*author: typeof body\.author === "string" && body\.author \? body\.author : null,\s*year: typeof body\.year === "number" \? body\.year : null,\s*\}\);/.test(snap) && snap.includes('void fetch("/api/covers"'), true);
+  check("books ask /api/covers (title, author, year only), never /api/facts", /bookAsk\.push\(\{\s*title: name,\s*author: typeof body\.author === "string" && body\.author \? body\.author : null,\s*year: typeof body\.year === "number" \? body\.year : null,\s*\}\);/.test(snap) && /\bfetch\("\/api\/covers"/.test(snap), true);
   check("the cover in the poster box; author as the facts line", [snap.includes("<PosterThumb key={factsFor(name)?.coverUrl ?? \"none\"} url={factsFor(name)?.coverUrl}"), snap.includes("facts: typeof c.author === \"string\" && c.author ? [c.author] : []")], [true, true]);
   check("server marks follow the anchor's kind (a saved book never lights a same-named film)", [snap.includes('isWineRaw(anchorCategory) ? WINE_MARKS : isBookCategory(anchorCategory) ? BOOK_MARKS : MEDIA_MARKS;'), (snap.match(/marksFor\(result\??\.detected_item\.category\)\.has\(x\.category\)/g) || []).length], [true, 2]);
 

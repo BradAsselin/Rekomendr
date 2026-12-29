@@ -45,6 +45,8 @@ import { normalizeTitle } from "../../../src/lib/tmdbVerify";
 import { withRekTokens } from "../../../src/lib/rekTokens";
 import { goToCategoryFor } from "../../../src/lib/goToCategory";
 import { WAIT_TYPED_MS, lookupBook } from "../../../src/lib/openLibrary";
+import { BookChecks } from "../../../src/lib/bookChecks";
+import { ItemReader } from "../../../src/lib/itemStream";
 import { dropComparingSentences, dropComparingWineSentences } from "../../../src/lib/standaloneLine";
 import { recordServer } from "../../../src/lib/measure";
 import { parseWithRetry } from "../../../src/lib/parseRetry";
@@ -424,7 +426,10 @@ async function handleBackfill(backfill: any): Promise<Response> {
   // slot: the slot is honest. The client already handles `rek: null` by
   // leaving the slot alone and logging it, so an unresolved title takes
   // that path rather than a new one.
-  const [survivor] = await dropUnresolvedMediaReks([candidate], {
+  const real = ofBooks
+    ? await new BookChecks().keep([candidate], (r) => ({ title: r.name, author: "author" in r ? r.author : null }))
+    : [candidate];
+  const [survivor] = await dropUnresolvedMediaReks(real, {
     path: "snap-backfill",
     anchor: item.name,
     anchorCategory:
@@ -1152,15 +1157,27 @@ async function handleChain(chain: any): Promise<Response> {
   // S33 (Brad, 2026-10-31) — a reply that doesn't parse is retried once,
   // silently; only a second miss shows the failure line. Both attempts
   // are logged (src/lib/parseRetry.ts).
-  const chainCall = () =>
-    llmCall({
-      step: "snap",
-      temperature: 0.7,
-      // Five cards at the backfill card budget.
-      maxTokens: 1500,
-      system,
-      user: userContent,
-    });
+  // S52 — five books are checked to be real as each is named.
+  const checks = ofBooks ? new BookChecks() : null;
+  const chainCall = () => {
+    const reader = new ItemReader();
+    return llmCall(
+      {
+        step: "snap",
+        temperature: 0.7,
+        // Five cards at the backfill card budget.
+        maxTokens: 1500,
+        system,
+        user: userContent,
+      },
+      checks
+        ? (t) => {
+            reader.push(t);
+            checks.peek(reader.partial);
+          }
+        : undefined
+    );
+  };
   const chainRead = await parseWithRetry("chain", { kind }, chainCall, chainCall, (t) => JSON.parse(jsonText(t)));
   if (!chainRead.ok) return Response.json({ error: "Chain failed" }, { status: 502 });
   const parsed: any = chainRead.value;
@@ -1226,7 +1243,8 @@ async function handleChain(chain: any): Promise<Response> {
   // S1.5 — the guard runs AFTER the exclusion filter and BEFORE the
   // short-set warning, so the count in the log is the count that ships.
   const beforeGuard = reks.length;
-  const verified = await dropUnresolvedMediaReks(reks, {
+  const real = checks ? await checks.keep(reks, (r) => ({ title: r.name, author: r.author })) : reks;
+  const verified = await dropUnresolvedMediaReks(real, {
     path: "chain",
     anchor: item.name,
     anchorCategory: typeof item.category === "string" ? item.category : undefined,
@@ -2522,22 +2540,22 @@ ${priorBlock}` : "");
     // fabricated titles, each wearing a Trailer and a Watch button. All
     // three lists are guarded (a media rek can appear in any of them);
     // the anchor is never touched.
+    // S52 — under a snapped book, the books are checked to be real too. The
+    // photo read names no author, so only a title nobody has heard of goes.
+    const realOnly = async (list: SnapRekOut[]): Promise<SnapRekOut[]> =>
+      goToCategoryFor(anchorCategory) === "books" ? new BookChecks().keep(list, (r) => ({ title: r.name })) : list;
     const [similar, uses, alternatives] = await Promise.all([
-      dropUnresolvedMediaReks(cleanedRaw.similar, {
-        path: "snap",
-        anchor: detected.name,
-        anchorCategory: anchorCategory,
-      }),
+      realOnly(cleanedRaw.similar).then((list) =>
+        dropUnresolvedMediaReks(list, { path: "snap", anchor: detected.name, anchorCategory: anchorCategory })
+      ),
       dropUnresolvedMediaReks(cleanedRaw.uses, {
         path: "snap",
         anchor: detected.name,
         anchorCategory: anchorCategory,
       }),
-      dropUnresolvedMediaReks(cleanedRaw.alternatives, {
-        path: "snap",
-        anchor: detected.name,
-        anchorCategory: anchorCategory,
-      }),
+      realOnly(cleanedRaw.alternatives).then((list) =>
+        dropUnresolvedMediaReks(list, { path: "snap", anchor: detected.name, anchorCategory: anchorCategory })
+      ),
     ]);
 
     // Ranks are 1..n by contract; re-rank after the guard so a dropped

@@ -8,6 +8,7 @@ import { capGate } from "../../../src/lib/apiUsage";
 import { jsonText, llmCall, withLlmContext } from "../../../src/lib/llm";
 import { parseWithRetry } from "../../../src/lib/parseRetry";
 import { extractJsonArray } from "../../../src/lib/jsonArray";
+import { BookChecks } from "../../../src/lib/bookChecks";
 import { ItemReader } from "../../../src/lib/itemStream";
 
 export const runtime = "nodejs";
@@ -65,7 +66,11 @@ const SEARCH_SYSTEM = "You are a recommendation engine. Return only valid JSON."
 // first pick exists, so a named service failure before it (out of credit,
 // key refused, busy) still answers with its honest copy and status. When
 // the client has its five it stops reading, and the model call stops too.
-async function streamSearch(req: Request, prompt: string, temperature: number): Promise<Response> {
+//
+// S52 — `books`: every pick is checked to be a real book while it's being
+// written, and goes out with the verdict on it (src/lib/bookChecks.ts). A
+// slow check holds its own card a moment, never the ones behind it.
+async function streamSearch(req: Request, prompt: string, temperature: number, books: boolean): Promise<Response> {
   const abort = new AbortController();
   req.signal?.addEventListener("abort", () => abort.abort(), { once: true });
   const enc = new TextEncoder();
@@ -84,6 +89,7 @@ async function streamSearch(req: Request, prompt: string, temperature: number): 
     if (!gone) out.enqueue(enc.encode(JSON.stringify(o) + "\n"));
   };
 
+  let read = 0;
   let sent = 0;
   let open!: () => void;
   const firstItem = new Promise<void>((r) => (open = r));
@@ -91,6 +97,13 @@ async function streamSearch(req: Request, prompt: string, temperature: number): 
     send({ type: "item", item });
     sent++;
     open();
+  };
+  const checks = books ? new BookChecks() : null;
+  const held: Promise<void>[] = [];
+  const take = (item: Record<string, unknown>) => {
+    read++;
+    if (!checks) return sendItem(item);
+    held.push(checks.verdict(item?.title, item?.author).then((real) => sendItem({ ...item, real })));
   };
 
   const run = (async () => {
@@ -107,7 +120,10 @@ async function streamSearch(req: Request, prompt: string, temperature: number): 
             user: prompt,
             signal: abort.signal,
           },
-          (t) => reader.push(t).forEach(sendItem)
+          (t) => {
+            reader.push(t).forEach(take);
+            checks?.peek(reader.partial);
+          }
         );
         if (completion.refusal) {
           console.error("[search] model refused", { model: completion.model });
@@ -117,15 +133,17 @@ async function streamSearch(req: Request, prompt: string, temperature: number): 
       // S35's one silent retry, judged as before: it runs only when the
       // whole reply held no pick at all.
       await parseWithRetry("search", { stream: true }, call, call, (t) => {
-        if (sent > 0) return true;
+        if (read > 0) return true;
         const whole = extractJsonArray(t);
         if (!whole) throw new Error("no JSON array in the reply");
-        whole.forEach(sendItem);
+        whole.forEach(take);
         return true;
       });
+      await Promise.all(held);
       send({ type: "done" });
     } catch (err) {
       if (gone || abort.signal.aborted) return;
+      await Promise.all(held);
       if (sent === 0) throw err; // the caller answers with a status
       console.error("[search] stream broke after picks had gone out", {
         sent,
@@ -137,6 +155,7 @@ async function streamSearch(req: Request, prompt: string, temperature: number): 
         try {
           out.close();
         } catch {}
+        gone = true; // a verdict still on its way has nobody to tell
       }
     }
   })();
@@ -181,8 +200,9 @@ async function handleSearch(req: Request): Promise<Response> {
       logPromptDiag(body.prompt, { temperature, jsonResponse: useJson });
 
       // S45 — the fresh search, its recall slot and More like this read
-      // their picks as they are written. The one-card backfill doesn't.
-      if (body?.stream === "ndjson" && !useJson) return await streamSearch(req, body.prompt, temperature);
+      // their picks as they are written. The one-card backfill doesn't
+      // (S52: a Books one does).
+      if (body?.stream === "ndjson" && !useJson) return await streamSearch(req, body.prompt, temperature, body?.books === true);
 
       // The reply goes back as text; the engine's extractJsonArray finds
       // the array in a bare reply, an object, prose or a code fence.

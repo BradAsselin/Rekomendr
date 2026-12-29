@@ -542,6 +542,7 @@ type GeneratedRekWire = {
   title?: string;
   year?: number | string;
   author?: string; // Books (S50)
+  real?: boolean | null; // Books (S52): the server's real-book check
   short?: string;
   long?: string;
   genre?: string;
@@ -1121,6 +1122,11 @@ async function generateAIReks(args: {
 
   // Every cheap local filter for one produced item, in one place.
   const admit = (item: GeneratedRekWire): Rek | null => {
+    // S52 — no such book. Counted with films TMDb has never heard of.
+    if (item?.real === false) {
+      drops.fake++;
+      return null;
+    }
     const safe = sanitizeGeneratedRek(item, args.category);
     if (!safe) {
       drops.sanitize++;
@@ -1219,22 +1225,31 @@ async function generateAIReks(args: {
     const timeoutId = controller
       ? setTimeout(() => controller.abort(), 90000)
       : null;
+    // S52 — a streamed reply answers at once and is written after, so its
+    // clock runs until the last card, not the first byte.
+    const clearClock = () => {
+      if (timeoutId) clearTimeout(timeoutId);
+    };
     let res: Response;
+    let reading = false;
     try {
       res = await fetch("/api/openai", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           prompt,
-          ...(args.backfill ? { temperature: 0.5, jsonResponse: true } : {}),
+          ...(args.backfill ? { temperature: 0.5, ...(args.onRek ? {} : { jsonResponse: true }) } : {}),
           // S3.6: the route caps per client and refuses a call without one.
           clientId: getAnonymousClientId(),
           ...(args.onRek ? { stream: "ndjson" } : {}),
+          // S52 — each pick comes back checked to be a real book.
+          ...(args.onRek && args.category === "Books" ? { books: true } : {}),
         }),
         ...(controller ? { signal: controller.signal } : {}),
       });
+      reading = !!args.onRek && isItemStream(res);
     } finally {
-      if (timeoutId) clearTimeout(timeoutId);
+      if (!reading) clearClock();
     }
 
     if (!res.ok) {
@@ -1249,7 +1264,7 @@ async function generateAIReks(args: {
     // S45 — picks as they are written. They are title-checked in the order
     // they arrive, whatever has queued up going out as one check, so a
     // slow check never holds up the reading.
-    if (args.onRek && isItemStream(res)) {
+    if (args.onRek && reading) {
       const queue: Rek[] = [];
       let checking: Promise<void> = Promise.resolve();
       const check = async () => {
@@ -1267,7 +1282,7 @@ async function generateAIReks(args: {
           checking = checking.then(check);
         },
         stop.signal
-      );
+      ).finally(clearClock);
       await checking;
       return whole;
     }
@@ -1874,6 +1889,9 @@ export async function getBackfillRek(args: {
       currentTitles: current.map((r) => r.title),
       seenTitles: sessionSeen,
       backfill: true,
+      // S52 — a book is taken as it's written, like the set it joins: checked
+      // to be real, and the first one that is ends the wait.
+      ...(category === "Books" ? { onRek: () => false } : {}),
     });
 
     const chosen =
